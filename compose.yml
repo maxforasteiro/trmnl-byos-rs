@@ -1,0 +1,18 @@
+services:
+  terminus:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "2300:2300"
+    environment:
+      APP_SECRET: ${APP_SECRET:?set APP_SECRET (>= 64 chars recommended)}
+      API_URI: ${API_URI:-http://localhost:2300}
+    volumes:
+      - data:/app/data
+      - uploads:/app/public/uploads
+    # Chromium needs a larger /dev/shm than Docker's 64 MB default.
+    shm_size: 512m
+
+volumes:
+  data:
+  uploads:

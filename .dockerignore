@@ -1,0 +1,7 @@
+target
+.git
+*.db
+public/uploads
+public/vendor
+assets/node_modules
+docs
