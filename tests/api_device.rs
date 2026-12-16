@@ -1,0 +1,295 @@
+mod common;
+
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+};
+use common::*;
+use serde_json::{Value, json};
+use trmnl_byos::models::{attrs, device::Device, device_log::DeviceLog, playlist::Playlist, screen::Screen};
+
+const MAC: &str = "AA:BB:CC:DD:EE:01";
+
+async fn call(t: &TestApp, uri: &str, headers: &[(&str, &str)]) -> axum::http::Response<Body> {
+    let mut b = Request::get(uri);
+    for (k, v) in headers {
+        b = b.header(*k, *v);
+    }
+    t.send(b.body(Body::empty()).unwrap()).await
+}
+
+async fn setup_device(t: &TestApp) -> Value {
+    let res = call(t, "/api/setup", &[("ID", MAC), ("Model", "og"), ("FW-Version", "1.2.3")]).await;
+    assert_status(&res, StatusCode::OK);
+    body_json(res).await
+}
+
+#[tokio::test]
+async fn setup_creates_then_redacts() {
+    let t = TestApp::seeded().await;
+    let first = setup_device(&t).await;
+    let keys: Vec<&str> = first.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, ["api_key", "image_url", "message", "status"]);
+    assert_eq!(first["api_key"].as_str().unwrap().len(), 30);
+    assert_eq!(first["message"], "Welcome to Terminus!");
+    assert!(first["image_url"].as_str().unwrap().ends_with("/assets/setup.bmp"));
+
+    let device = Device::find_by(t.pool(), &attrs(json!({ "mac_address": MAC }))).await.unwrap().unwrap();
+    assert_eq!(device.label.as_deref().unwrap().len(), "Device ".len() + 5);
+    assert_eq!(device.firmware_version.as_deref(), Some("1.2.3"));
+    let playlist = Playlist::find(t.pool(), device.playlist_id.unwrap()).await.unwrap().unwrap();
+    assert_eq!(playlist.name, format!("device_{}", device.id));
+    let items = playlist.items(t.pool()).await.unwrap();
+    assert_eq!(items.len(), 1);
+    let screen = Screen::find(t.pool(), items[0].screen_id).await.unwrap().unwrap();
+    assert_eq!(screen.kind, "welcome");
+
+    let second = setup_device(&t).await;
+    assert_eq!(second["api_key"], "");
+
+    sqlx::query("UPDATE device SET firmware_reset = 1").execute(t.pool()).await.unwrap();
+    let third = setup_device(&t).await;
+    assert_eq!(third["api_key"].as_str().unwrap().len(), 30);
+    let device = Device::find(t.pool(), device.id).await.unwrap().unwrap();
+    assert!(!device.firmware_reset);
+}
+
+#[tokio::test]
+async fn setup_rejects_bad_headers_and_unknown_model() {
+    let t = TestApp::seeded().await;
+    let res = call(&t, "/api/setup", &[("ID", "aa:bb"), ("FW-Version", "x")]).await;
+    assert_status(&res, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(res.headers()["content-type"], "application/problem+json");
+    let body = body_json(res).await;
+    assert_eq!(body["type"], "/problem_details#device_setup");
+    assert_eq!(body["detail"], "Invalid headers.");
+    assert_eq!(body["instance"], "/api/setup");
+    assert_eq!(body["errors"]["HTTP_ID"][0], "is in invalid format");
+    assert_eq!(body["errors"]["HTTP_FW_VERSION"][0], "is in invalid format");
+
+    // Unknown models map to byod_custom; an empty catalogue yields a failure problem.
+    let empty = TestApp::new().await;
+    let res = call(&empty, "/api/setup", &[("ID", MAC)]).await;
+    assert_status(&res, StatusCode::NOT_FOUND);
+    assert_eq!(body_json(res).await["type"], "/problem_details#device_setup");
+}
+
+#[tokio::test]
+async fn display_requires_known_api_key() {
+    let t = TestApp::seeded().await;
+    for headers in [vec![], vec![("Access-Token", "nope")], vec![("Access-Token", "k"), ("RSSI", "abc")]] {
+        let res = call(&t, "/api/display", &headers).await;
+        assert_status(&res, StatusCode::NOT_FOUND);
+        let body = body_json(res).await;
+        assert_eq!(body["type"], "/problem_details#api_key");
+        assert_eq!(body["detail"], "Invalid API key.");
+        assert_eq!(body["instance"], "/api/display");
+    }
+}
+
+async fn api_key(t: &TestApp) -> (String, i64) {
+    let key = setup_device(t).await["api_key"].as_str().unwrap().to_owned();
+    let d = Device::find_by(t.pool(), &attrs(json!({ "mac_address": MAC }))).await.unwrap().unwrap();
+    (key, d.id)
+}
+
+#[tokio::test]
+async fn display_syncs_device_and_shapes_response() {
+    let t = TestApp::seeded().await;
+    let (key, id) = api_key(&t).await;
+    let res = call(
+        &t,
+        "/api/display",
+        &[("Access-Token", &key), ("Percent-Charged", "88.5"), ("RSSI", "-60"), ("USB-Connected", "true"), ("FW-Version", "1.2.4"), ("Update-Source", "timer")],
+    )
+    .await;
+    assert_status(&res, StatusCode::OK);
+    let body = body_json(res).await;
+    let keys: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(
+        keys,
+        [
+            "filename", "image_url", "image_url_timeout", "refresh_rate", "firmware_version", "firmware_url", "update_firmware", "reset_firmware",
+            "maximum_compatibility", "temperature_profile", "touchbar_mode", "action", "playlist_image_names"
+        ]
+    );
+    assert_eq!(body["refresh_rate"], 900);
+    assert_eq!(body["firmware_version"], "1.2.4");
+    assert_eq!(body["temperature_profile"], "default");
+    assert_eq!(body["touchbar_mode"], "tap");
+    assert_eq!(body["update_firmware"], false);
+    assert_eq!(body["action"], "timer");
+    assert!(body["playlist_image_names"].is_null());
+
+    let d = Device::find(t.pool(), id).await.unwrap().unwrap();
+    assert_eq!(d.battery_charge, 88.5);
+    assert_eq!(d.wifi_signal, -60);
+    assert!(d.charging);
+    assert_eq!(d.wake_reason.as_deref(), Some("timer"));
+    assert!(d.synced_at.is_some());
+    assert!(d.screen_id.is_some());
+}
+
+async fn two_screen_playlist(t: &TestApp, device_id: i64) -> (i64, i64) {
+    let d = Device::find(t.pool(), device_id).await.unwrap().unwrap();
+    let mut ids = Vec::new();
+    for n in ["a", "b", "c"] {
+        let s = Screen::create(t.pool(), &attrs(json!({ "model_id": d.model_id, "name": n, "label": n }))).await.unwrap();
+        ids.push(s.id);
+    }
+    let p = Playlist::create_with_items(t.pool(), &attrs(json!({ "name": "p", "label": "p" })), &ids).await.unwrap();
+    Device::update(t.pool(), device_id, &attrs(json!({ "playlist_id": p.id }))).await.unwrap();
+    (ids[0], ids[2])
+}
+
+async fn current_screen(t: &TestApp, id: i64) -> i64 {
+    Device::find(t.pool(), id).await.unwrap().unwrap().screen_id.unwrap()
+}
+
+#[tokio::test]
+async fn display_forward_wraps_and_commands() {
+    let t = TestApp::seeded().await;
+    let (key, id) = api_key(&t).await;
+    let (first, last) = two_screen_playlist(&t, id).await;
+    let hit = |extra: &'static [(&'static str, &'static str)]| {
+        let key = key.clone();
+        let t = &t;
+        async move {
+            let mut h = vec![("Access-Token", key.as_str())];
+            h.extend_from_slice(extra);
+            body_json(call(t, "/api/display", &h).await).await
+        }
+    };
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        hit(&[]).await;
+        seen.push(current_screen(&t, id).await);
+    }
+    // Starts with no current item (position 1 => next is 2nd), then wraps.
+    assert_eq!(seen[0], seen[3]);
+    assert_ne!(seen[0], seen[1]);
+
+    Device::update(t.pool(), id, &attrs(json!({ "command": "screen_first" }))).await.unwrap();
+    let b = hit(&[("Update-Source", "button")]).await;
+    assert_eq!(b["action"], "button");
+    assert_eq!(current_screen(&t, id).await, first);
+
+    hit(&[("Special-Function", "screen_last")]).await;
+    assert_eq!(current_screen(&t, id).await, last);
+    hit(&[("Special-Function", "screen_backward")]).await;
+    assert_ne!(current_screen(&t, id).await, last);
+    assert!(Device::find(t.pool(), id).await.unwrap().unwrap().commanded_at.is_some());
+
+    // pause toggles and stays on the screen
+    Device::update(t.pool(), id, &attrs(json!({ "command": "pause" }))).await.unwrap();
+    let before = current_screen(&t, id).await;
+    hit(&[("Special-Function", "pause")]).await;
+    assert!(Device::find(t.pool(), id).await.unwrap().unwrap().paused_at.is_some());
+    hit(&[]).await;
+    assert_eq!(current_screen(&t, id).await, before);
+    hit(&[("Special-Function", "pause")]).await;
+    assert!(Device::find(t.pool(), id).await.unwrap().unwrap().paused_at.is_none());
+    assert_ne!(current_screen(&t, id).await, before);
+
+    // wipe resets the command and serves the faux screen
+    let w = hit(&[("Special-Function", "screen_wipe")]).await;
+    assert_eq!(w["filename"], "screen_wiper.png");
+    assert!(w["image_url"].as_str().unwrap().ends_with("/assets/screen_wiper.png"));
+    assert_eq!(Device::find(t.pool(), id).await.unwrap().unwrap().command, "screen_forward");
+
+    // identify creates a cached interrupt screen; unknown commands produce an error screen
+    hit(&[("Special-Function", "identify")]).await;
+    let kinds: Vec<String> = sqlx::query_scalar("SELECT kind FROM screen WHERE device_id = ?").bind(id).fetch_all(t.pool()).await.unwrap();
+    assert!(kinds.contains(&"identify".to_owned()));
+    Device::update(t.pool(), id, &attrs(json!({ "command": "bogus" }))).await.unwrap();
+    hit(&[("Update-Source", "button")]).await;
+    let kinds: Vec<String> = sqlx::query_scalar("SELECT kind FROM screen WHERE device_id = ?").bind(id).fetch_all(t.pool()).await.unwrap();
+    assert!(kinds.contains(&"error".to_owned()));
+}
+
+#[tokio::test]
+async fn display_sleep_window_and_refresh_rate() {
+    let t = TestApp::seeded().await;
+    let (key, id) = api_key(&t).await;
+    Device::update(t.pool(), id, &attrs(json!({ "sleep_start_at": "00:00:00", "sleep_stop_at": "23:59:59" }))).await.unwrap();
+    let body = body_json(call(&t, "/api/display", &[("Access-Token", &key)]).await).await;
+    assert!(body["refresh_rate"].as_i64().unwrap() >= 1);
+    assert_ne!(body["refresh_rate"], 900);
+    let kinds: Vec<String> = sqlx::query_scalar("SELECT kind FROM screen WHERE device_id = ?").bind(id).fetch_all(t.pool()).await.unwrap();
+    assert!(kinds.contains(&"sleep".to_owned()));
+}
+
+#[tokio::test]
+async fn display_reports_firmware_update() {
+    let t = TestApp::seeded().await;
+    let (key, id) = api_key(&t).await;
+    let d = Device::find(t.pool(), id).await.unwrap().unwrap();
+    sqlx::query("INSERT INTO firmware (version, attachment_data) VALUES ('2.0.0', '{\"id\":\"abc.bin\",\"storage\":\"store\",\"metadata\":{}}')").execute(t.pool()).await.unwrap();
+    sqlx::query("INSERT INTO firmware_model (firmware_id, model_id) SELECT id, ? FROM firmware").bind(d.model_id).execute(t.pool()).await.unwrap();
+    let body = body_json(call(&t, "/api/display", &[("Access-Token", &key)]).await).await;
+    assert_eq!(body["update_firmware"], true);
+    assert!(body["firmware_url"].as_str().unwrap().ends_with("/uploads/abc.bin"));
+}
+
+fn log_item(n: i64) -> Value {
+    json!({
+        "battery_voltage": 3.9, "created_at": 1_742_022_124, "firmware_version": "1.2.3", "free_heap_size": 1, "id": n, "level": "info",
+        "max_alloc_size": 2, "message": "hi", "refresh_rate": 300, "retry": 1, "sleep_duration": 5, "source_line": 7, "source_path": "a.c",
+        "special_function": "none", "wake_reason": "timer", "wifi_signal": -50, "wifi_status": "connected",
+    })
+}
+
+#[tokio::test]
+async fn log_stores_entries_and_validates() {
+    let t = TestApp::seeded().await;
+    let (key, id) = api_key(&t).await;
+    let post = |key: &str, body: Value| {
+        let req = Request::post("/api/log").header("content-type", "application/json").header("Access-Token", key).body(Body::from(body.to_string())).unwrap();
+        t.send(req)
+    };
+
+    let res = post("bad", json!({ "logs": [log_item(1)] })).await;
+    assert_status(&res, StatusCode::NOT_FOUND);
+    assert_eq!(body_json(res).await["type"], "/problem_details#device_id");
+
+    let res = post(&key, json!({ "logs": [log_item(1), log_item(2)] })).await;
+    assert_status(&res, StatusCode::NO_CONTENT);
+    assert_eq!(body_string(res).await, "");
+    let rows = DeviceLog::where_(t.pool(), &attrs(json!({ "device_id": id }))).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|r| r.external_id == 2 && r.command == "none" && r.created_at.and_utc().timestamp() == 1_742_022_124));
+
+    let mut bad = log_item(3);
+    bad.as_object_mut().unwrap().remove("message");
+    bad["level"] = json!("loud");
+    let res = post(&key, json!({ "logs": [bad] })).await;
+    assert_status(&res, StatusCode::UNPROCESSABLE_ENTITY);
+    let body = body_json(res).await;
+    assert_eq!(body["type"], "/problem_details#log_payload");
+    assert_eq!(body["errors"]["logs"]["0"]["message"][0], "is missing");
+    assert_eq!(body["errors"]["logs"]["0"]["level"][0], "is in invalid format");
+
+    assert_status(&post(&key, json!({ "logs": [] })).await, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_status(&post(&key, json!({})).await, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn guard_blocks_blank_user_agent_and_throttles_setup() {
+    let t = TestApp::seeded().await;
+    // Private/loopback clients are safelisted.
+    assert_status(&call(&t, "/up", &[]).await, StatusCode::OK);
+    // Public client without a User-Agent is blocked.
+    let res = call(&t, "/up", &[("X-Forwarded-For", "8.8.8.8")]).await;
+    assert_status(&res, StatusCode::FORBIDDEN);
+    assert_eq!(body_string(res).await, "Forbidden\n");
+    let ok = [("X-Forwarded-For", "8.8.4.4"), ("User-Agent", "ESP32")];
+    assert_status(&call(&t, "/up", &ok).await, StatusCode::OK);
+    for _ in 0..10 {
+        assert_status(&call(&t, "/api/setup", &[("X-Forwarded-For", "8.8.4.4"), ("User-Agent", "ESP32"), ("ID", MAC), ("Model", "og")]).await, StatusCode::OK);
+    }
+    let res = call(&t, "/api/setup", &[("X-Forwarded-For", "8.8.4.4"), ("User-Agent", "ESP32"), ("ID", MAC)]).await;
+    assert_status(&res, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body_string(res).await, "Server Error");
+    // Another IP is unaffected.
+    assert_status(&call(&t, "/up", &[("X-Forwarded-For", "1.1.1.1"), ("User-Agent", "x")]).await, StatusCode::OK);
+}
