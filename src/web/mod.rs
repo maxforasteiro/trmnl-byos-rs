@@ -16,6 +16,7 @@ use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
 
 use crate::state::AppState;
 
+pub mod archive;
 pub mod auth_pages;
 pub mod ctx;
 pub mod dashboard;
