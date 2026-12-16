@@ -12,6 +12,17 @@ async fn main() -> Result<()> {
         db::seed_embedded(&pool).await?;
     }
 
+    if config.chrome_url.is_none() {
+        let dir = std::env::var("VENDOR_ROOT").map(Into::into).unwrap_or_else(|_| config.public_root.join("vendor"));
+        trmnl_byos::render::vendor::enable(dir.clone());
+        let fonts = config.fonts_root.clone();
+        tokio::spawn(async move {
+            if let Err(e) = trmnl_byos::render::vendor::ensure(&dir, &fonts).await {
+                tracing::warn!("vendor assets not cached (remote URLs used): {e:#}");
+            }
+        });
+    }
+
     let bind = config.bind.clone();
     let state = AppState::new(pool, config);
     let _workers = jobs::start(state.clone()).await?;
