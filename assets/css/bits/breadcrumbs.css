@@ -1,0 +1,35 @@
+.bit-breadcrumbs {
+  align-items: center;
+  border-radius: 0.5rem;
+  display: flex;
+  font-size: 0.9rem;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  justify-content: center;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  @media only screen and (min-width: 480px) {
+    font-size: 1rem;
+  }
+}
+
+.bit-breadcrumb {
+  align-items: center;
+  display: flex;
+
+  &:not(:last-child)::after {
+    background: url("/assets/icons/chevron-right.svg") no-repeat center / contain;
+    content: "";
+    display: inline-block;
+    height: 1rem;
+    margin-left: 0.25rem;
+    width: 1rem;
+    vertical-align: middle;
+  }
+
+  .link {
+    color: var(--site-black);
+  }
+}
