@@ -24,11 +24,61 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     config::Config,
-    models::{user::User, user_auth::ActiveSessionKey},
+    models::{now, user::User, user_auth::{ActiveSessionKey, RememberKey}},
     state::AppState,
 };
 
 pub const SESSION_COOKIE: &str = "terminus_session";
+pub const REMEMBER_COOKIE: &str = "_remember";
+pub const REMEMBER_DAYS: i64 = 14;
+
+/// Cookies get `Secure` when the public URL is https.
+pub fn secure_cookies(config: &Config) -> bool {
+    config.api_uri.as_deref().is_some_and(|u| u.starts_with("https://"))
+}
+
+/// Cookie value for a stored remember key: `<user_id>_<sha256(app_secret:key)>` (the raw key never leaves the DB).
+fn remember_value(config: &Config, user_id: i64, key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{user_id}_{}", hex::encode(Sha256::digest(format!("{}:{key}", config.app_secret))))
+}
+
+/// Rodauth `remember_login`: reuse the user's live key or mint one (14 days); returns the `_remember` cookie.
+pub async fn remember_login(state: &AppState, user_id: i64) -> Result<Cookie<'static>> {
+    let existing = RememberKey::find(&state.db, user_id).await?.filter(|k| k.deadline > now());
+    let key = match existing {
+        Some(k) => k,
+        None => RememberKey::set(&state.db, user_id, &random_token(32), now() + chrono::Duration::days(REMEMBER_DAYS)).await?,
+    };
+    let mut c = Cookie::new(REMEMBER_COOKIE, remember_value(&state.config, user_id, &key.key));
+    c.set_http_only(true);
+    c.set_same_site(SameSite::Lax);
+    c.set_path("/");
+    c.set_secure(secure_cookies(&state.config));
+    c.set_max_age(time::Duration::days(REMEMBER_DAYS));
+    Ok(c)
+}
+
+/// Expired `_remember` cookie (Rodauth `forget_login`).
+pub fn forget_cookie() -> Cookie<'static> {
+    let mut c = Cookie::new(REMEMBER_COOKIE, "");
+    c.set_path("/");
+    c.set_max_age(time::Duration::ZERO);
+    c
+}
+
+/// User behind a valid `_remember` cookie (verified account, unexpired key, constant-time match).
+pub async fn remembered_user(state: &AppState, headers: &axum::http::HeaderMap) -> Option<User> {
+    let jar = axum_extra::extract::CookieJar::from_headers(headers);
+    let value = jar.get(REMEMBER_COOKIE)?.value().to_owned();
+    let (uid, _) = value.split_once('_')?;
+    let uid: i64 = uid.parse().ok()?;
+    let row = RememberKey::find(&state.db, uid).await.ok()??;
+    if row.deadline <= now() || !ct_eq(&value, &remember_value(&state.config, uid, &row.key)) {
+        return None;
+    }
+    User::find(&state.db, uid).await.ok()?.filter(User::verified)
+}
 
 pub fn hash_password(password: &str) -> Result<String> {
     Ok(bcrypt::hash(password, bcrypt::DEFAULT_COST)?)
@@ -41,6 +91,11 @@ pub fn hash_password_with_cost(password: &str, cost: u32) -> Result<String> {
 
 pub fn verify_password(password: &str, hash: &str) -> bool {
     bcrypt::verify(password, hash).unwrap_or(false)
+}
+
+/// Constant-time string equality.
+pub fn ct_eq(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
 pub fn random_token(bytes: usize) -> String {
@@ -76,6 +131,7 @@ pub async fn start_session(state: &AppState, jar: SignedCookieJar, user_id: i64)
     cookie.set_http_only(true);
     cookie.set_same_site(SameSite::Lax);
     cookie.set_path("/");
+    cookie.set_secure(secure_cookies(&state.config));
     Ok(jar.add(cookie))
 }
 

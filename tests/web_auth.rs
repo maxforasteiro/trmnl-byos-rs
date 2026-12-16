@@ -103,3 +103,77 @@ async fn dashboard_assets_and_headers() {
     assert!(b.get("/problem_details").await.contains("duplicate_value"));
     assert!(b.get("/robots.txt").await.contains("User-Agent"));
 }
+
+#[tokio::test]
+async fn remember_me_cookie_restores_session() {
+    let mut b = Browser::logged_in().await;
+    assert!(b.has_cookie("_remember"));
+    assert!(b.get("/devices").await.status == StatusCode::OK);
+    b.drop_cookie("terminus_session");
+    assert_eq!(b.get("/devices").await.status, StatusCode::OK, "remember cookie re-logs in");
+    // a tampered cookie does not
+    b.drop_cookie("terminus_session");
+    b.cookies_set("_remember", "1_deadbeef");
+    assert_eq!(b.get("/devices").await.location(), "/login");
+}
+
+#[tokio::test]
+async fn remember_settings_forget_and_disable() {
+    let mut b = Browser::logged_in().await;
+    let saved = b.post("/me/remember", &[("remember", "forget")]).await;
+    assert_eq!(saved.status, StatusCode::FOUND);
+    assert!(!b.has_cookie("_remember"));
+    b.post("/me/remember", &[("remember", "remember")]).await;
+    assert!(b.has_cookie("_remember"));
+    let cookie = b.cookie("_remember");
+    b.post("/me/remember", &[("remember", "disable")]).await;
+    assert!(!b.has_cookie("_remember"));
+    b.drop_cookie("terminus_session");
+    b.cookies_set("_remember", &cookie);
+    assert_eq!(b.get("/devices").await.location(), "/login", "disabled key no longer valid");
+}
+
+#[tokio::test]
+async fn logout_forgets_remember_cookie() {
+    let mut b = Browser::logged_in().await;
+    b.post("/logout", &[]).await;
+    assert!(!b.has_cookie("_remember"));
+}
+
+#[tokio::test]
+async fn common_passwords_are_rejected_like_rodauth() {
+    let mut b = Browser::new(false).await;
+    b.get("/register").await;
+    let r = b.post("/register", &[("name", "N"), ("login", "n@example.com"), ("password", "football")]).await;
+    assert!(r.contains("is one of the most common passwords"));
+    // exact, case-sensitive match only
+    let r = b.post("/register", &[("name", "N"), ("login", "n@example.com"), ("password", "FootBall-xyz-1")]).await;
+    assert!(!r.contains("most common"));
+}
+
+#[tokio::test]
+async fn json_login_on_web_route_skips_csrf() {
+    let mut b = Browser::new(false).await;
+    b.create_user("j@example.com", PASSWORD, 2).await;
+    let body = serde_json::json!({ "login": "j@example.com", "password": PASSWORD }).to_string().into_bytes();
+    let r = b.request("POST", "/login", &[], Some("application/json".into()), body).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.contains("access_token") && r.contains("refresh_token"));
+    let bad = serde_json::json!({ "login": "j@example.com", "password": "nope" }).to_string().into_bytes();
+    let r = b.request("POST", "/login", &[], Some("application/json".into()), bad).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn login_throttle_is_shared_by_web_and_api() {
+    let mut b = Browser::new(false).await;
+    let json = |l: &str| serde_json::json!({ "login": l, "password": "x" }).to_string().into_bytes();
+    for _ in 0..3 {
+        b.request("POST", "/api/login", &[], Some("application/json".into()), json("Shared@example.com")).await;
+    }
+    for _ in 0..2 {
+        b.request("POST", "/login", &[], Some("application/json".into()), json("shared@example.com")).await;
+    }
+    let r = b.request("POST", "/api/login", &[], Some("application/json".into()), json("shared@example.com")).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+}

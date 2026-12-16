@@ -18,6 +18,8 @@ pub struct Config {
     pub allowed_uris: Vec<String>,
     pub api_access_token_period: i64,
     pub app_secret: String,
+    /// True when `APP_SECRET` was unset and a random per-process secret is in use.
+    pub app_secret_generated: bool,
     pub api_uri: Option<String>,
     pub ferrum_default_timeout: u64,
     pub ferrum_process_timeout: u64,
@@ -75,10 +77,13 @@ impl Config {
         };
         let public_root = PathBuf::from(s("PUBLIC_ROOT").unwrap_or_else(|| "public".into()));
 
+        let mut app_secret_generated = false;
         let app_secret = match s("APP_SECRET") {
             Some(v) if v.len() >= 64 => v,
             Some(_) => bail!("APP_SECRET must be at least 64 characters"),
             None => {
+                app_secret_generated = true;
+                tracing::warn!("APP_SECRET is not set: using a random per-process secret. All web sessions, remember-me cookies and API tokens become invalid on every restart. Set APP_SECRET (64+ chars) in production.");
                 let mut b = [0u8; 40];
                 rand::rng().fill_bytes(&mut b);
                 hex::encode(b)
@@ -94,6 +99,7 @@ impl Config {
             allowed_uris: list("ALLOWED_URIS"),
             api_access_token_period: period,
             app_secret,
+            app_secret_generated,
             api_uri: s("API_URI"),
             ferrum_default_timeout: pos("FERRUM_DEFAULT_TIMEOUT", 60)?,
             ferrum_process_timeout: pos("FERRUM_PROCESS_TIMEOUT", 60)?,

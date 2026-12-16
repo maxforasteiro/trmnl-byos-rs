@@ -26,6 +26,37 @@ pub fn app(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn up() -> &'static str {
-    "OK"
+/// Ruby's health slice: green page, or red with 503 when the database is unreachable.
+async fn up(axum::extract::State(state): axum::extract::State<AppState>) -> (axum::http::StatusCode, axum::response::Html<String>) {
+    let (status, color) = match sqlx::query("SELECT 1").execute(&state.db).await {
+        Ok(_) => (axum::http::StatusCode::OK, "green"),
+        Err(_) => (axum::http::StatusCode::SERVICE_UNAVAILABLE, "red"),
+    };
+    let page = format!(
+        r#"<!DOCTYPE html>
+
+<html lang="en">
+  <head>
+    <meta name="viewport" content="width=device-width,initial-scale=1,shrink-to-fit=no">
+
+    <title>Health | Terminus</title>
+
+    <meta charset="utf-8">
+    <meta name="description" content="A Hanamismith skeleton application.">
+    <meta name="author" content="Hanamismith">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+
+    <link title="Terminus: Favicon" rel="icon" href="https://trmnl.com/favicon.ico" sizes="32x32">
+    <link title="Terminus: Apple Icon" rel="apple-touch-icon" href="https://trmnl.com/images/brand/icon--brand.png" type="image/png">
+  </head>
+
+  <body>
+    <main style="background-color: {color}; height: 100vh;">
+</main>
+  </body>
+</html>
+"#
+    );
+    (status, axum::response::Html(page))
 }

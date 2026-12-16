@@ -14,7 +14,8 @@ async fn up_responds() {
     let t = TestApp::new().await;
     let res = t.get("/up").await;
     assert_status(&res, StatusCode::OK);
-    assert_eq!(body_string(res).await, "OK");
+    let body = body_string(res).await;
+    assert!(body.contains("<title>Health | Terminus</title>") && body.contains("background-color: green"));
 }
 
 #[tokio::test]

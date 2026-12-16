@@ -82,6 +82,22 @@ impl Browser {
         b
     }
 
+    pub fn drop_cookie(&mut self, name: &str) {
+        self.cookies.remove(name);
+    }
+
+    pub fn cookie(&self, name: &str) -> String {
+        self.cookies.get(name).cloned().unwrap_or_default()
+    }
+
+    pub fn cookies_set(&mut self, name: &str, value: &str) {
+        self.cookies.insert(name.into(), value.into());
+    }
+
+    pub fn has_cookie(&self, name: &str) -> bool {
+        self.cookies.contains_key(name)
+    }
+
     pub async fn create_user(&self, email: &str, password: &str, status_id: i64) -> User {
         let hash = auth::hash_password_with_cost(password, 4).unwrap();
         let u = User::register(&self.state.db, &attrs(json!({ "email": email, "name": "Test" })), &hash).await.unwrap();

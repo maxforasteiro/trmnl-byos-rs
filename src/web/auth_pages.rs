@@ -1,15 +1,12 @@
 //! Rodauth-equivalent pages: login, logout, register, `/me/*` (docs/spec/web.md §2).
 
-use std::{
-    collections::HashMap,
-    sync::{LazyLock, Mutex},
-    time::{Duration, Instant},
-};
+use std::{collections::HashSet, sync::LazyLock};
 
 use axum::{
     Router,
+    extract::{FromRequest, FromRequestParts, Request, State},
     http::StatusCode,
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     routing::get,
 };
 use serde_json::json;
@@ -26,7 +23,7 @@ use crate::{
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/login", get(login_form).post(login))
+        .route("/login", get(login_form).post(login_post))
         .route("/logout", get(logout_form).post(logout))
         .route("/register", get(register_form).post(register))
         .route("/me/login", get(change_login_form).post(change_login))
@@ -35,24 +32,8 @@ pub fn router() -> Router<AppState> {
 }
 
 const UNVERIFIED_ALERT: &str = "Your account requires verification before proceeding. Please contact administration for access.";
-const COMMON_PASSWORDS: &[&str] = &[
-    "123456", "1234567", "12345678", "123456789", "1234567890", "password", "password1", "password123", "qwerty", "qwerty123", "abc123", "111111",
-    "000000", "iloveyou", "letmein", "welcome", "admin", "admin123", "monkey", "dragon", "football", "baseball", "master", "sunshine", "princess",
-    "passw0rd", "trustno1", "654321", "123123", "1q2w3e4r", "qwertyuiop", "zxcvbnm", "login", "starwars", "whatever", "changeme", "secret",
-];
-
-static ATTEMPTS: LazyLock<Mutex<HashMap<String, Vec<Instant>>>> = LazyLock::new(Default::default);
-
-/// Rack::Attack `login` throttle: 5 POSTs / 60 s per normalised login.
-fn throttled(login: &str) -> bool {
-    let key = login.split_whitespace().collect::<String>().to_lowercase();
-    let mut map = ATTEMPTS.lock().unwrap_or_else(|e| e.into_inner());
-    let now = Instant::now();
-    let hits = map.entry(key).or_default();
-    hits.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
-    hits.push(now);
-    hits.len() > 5
-}
+/// Rodauth's `disallow_common_passwords` list (top 10 000), matched exactly and case-sensitively.
+static COMMON_PASSWORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| include_str!("common_passwords.txt").lines().collect());
 
 #[allow(clippy::too_many_arguments)]
 fn field(label: &str, id: &str, name: &str, kind: &str, value: &str, autocomplete: &str, error: Option<&str>, extra: &str) -> String {
@@ -83,6 +64,24 @@ async fn login_form(o: Open) -> R {
     Ok(login_page(o.0, StatusCode::OK, "", &Errors::new()))
 }
 
+/// `POST /login`: JSON bodies go to the shared JWT login (`api::jwt::login`), forms to the session login.
+async fn login_post(State(state): State<AppState>, req: Request) -> Response {
+    if super::ctx::is_json(req.headers()) {
+        let guard = req.extensions().get::<crate::api::guard::Guard>().cloned();
+        let Ok(body) = axum::body::to_bytes(req.into_body(), 1024 * 1024).await else {
+            return (StatusCode::PAYLOAD_TOO_LARGE, "Payload Too Large").into_response();
+        };
+        return crate::api::jwt::login(State(state), guard.map(axum::Extension), body).await;
+    }
+    let (mut parts, body) = req.into_parts();
+    let Ok(o) = Open::from_request_parts(&mut parts, &state).await else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+    let p = match Params::from_request(Request::from_parts(parts, body), &state).await {
+        Ok(p) => p,
+        Err(e) => return e.into_response(),
+    };
+    login(o, p).await.unwrap_or_else(IntoResponse::into_response)
+}
+
 async fn login(o: Open, p: Params) -> R {
     let mut c = o.0;
     if c.user.is_some() {
@@ -90,7 +89,7 @@ async fn login(o: Open, p: Params) -> R {
     }
     let login = p.get("login").unwrap_or("").trim().to_owned();
     let password = p.get("password").unwrap_or("").to_owned();
-    if throttled(&login) {
+    if c.login_throttled(&login) {
         return Ok((StatusCode::SERVICE_UNAVAILABLE, "Server Error").into_response());
     }
     let user = {
@@ -114,7 +113,8 @@ async fn login(o: Open, p: Params) -> R {
         return Ok(c.redirect_alert("/login", UNVERIFIED_ALERT));
     }
     c.start_session(user.id).await?;
-    let to = c.take_login_redirect().filter(|t| t.starts_with('/') && !t.starts_with("//")).unwrap_or_else(|| "/".into());
+    c.remember_login(user.id).await?;
+    let to = c.take_login_redirect().filter(|t| t.starts_with('/') && !t.starts_with("//") && !t.contains('\\')).unwrap_or_else(|| "/".into());
     Ok(c.redirect_notice(&to, "You have been logged in."))
 }
 
@@ -149,12 +149,12 @@ async fn register_form(o: Open) -> R {
 }
 
 fn password_errors(errors: &mut Errors, key: &str, password: &str) {
-    if password.len() < 6 {
+    if password.chars().count() < 6 {
         add_error(errors, key, "invalid password, does not meet requirements (minimum 6 characters)");
     } else if password.len() > 72 {
         add_error(errors, key, "invalid password, does not meet requirements (maximum 72 characters)");
-    } else if COMMON_PASSWORDS.contains(&password.to_lowercase().as_str()) {
-        add_error(errors, key, "invalid password, matches commonly used password");
+    } else if COMMON_PASSWORDS.contains(password) {
+        add_error(errors, key, "invalid password, does not meet requirements (is one of the most common passwords)");
     }
 }
 
@@ -270,7 +270,17 @@ async fn remember_form(w: Web) -> R {
     Ok(me_form(w.0, "Remember Settings", "remember-form", &f, "Save"))
 }
 
-/// Remember-me cookies are not implemented (sessions are DB-backed); the form is accepted and ignored.
-async fn remember(w: Web) -> R {
-    Ok(w.0.redirect_notice("/", "Your remember settings have been updated"))
+async fn remember(w: Web, p: Params) -> R {
+    let mut c = w.0;
+    let uid = c.user.as_ref().expect("auth").id;
+    match p.get("remember").unwrap_or("") {
+        "remember" => c.remember_login(uid).await?,
+        "forget" => c.add_cookie(auth::forget_cookie()),
+        "disable" => {
+            user_auth::RememberKey::delete(&c.state.db, uid).await?;
+            c.add_cookie(auth::forget_cookie());
+        }
+        _ => {}
+    }
+    Ok(c.redirect_notice("/", "Your remember settings have been updated"))
 }

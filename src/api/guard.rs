@@ -26,7 +26,33 @@ struct Inner {
     safe: Vec<String>,
     /// key -> (window bucket, count, expiry epoch secs)
     hits: Mutex<HashMap<String, (u64, u32, u64)>>,
+    /// open long-lived streams per client IP
+    streams: Mutex<HashMap<IpAddr, u32>>,
 }
+
+/// Resolved client address (inserted as a request extension by [`middleware`]).
+#[derive(Clone, Copy)]
+pub struct ClientIp(pub IpAddr);
+
+/// Holds one slot of the per-IP stream cap until dropped.
+pub struct StreamPermit {
+    guard: Guard,
+    ip: IpAddr,
+}
+
+impl Drop for StreamPermit {
+    fn drop(&mut self) {
+        let mut m = self.guard.0.streams.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = m.get_mut(&self.ip) {
+            *n -= 1;
+            if *n == 0 {
+                m.remove(&self.ip);
+            }
+        }
+    }
+}
+
+pub const MAX_STREAMS_PER_IP: u32 = 10;
 
 fn matches(ip: IpAddr, spec: &str) -> bool {
     let (net, bits) = spec.split_once('/').map_or((spec, None), |(n, b)| (n, b.parse::<u32>().ok()));
@@ -54,7 +80,7 @@ impl Guard {
     pub fn new(config: &Config) -> Self {
         let mut safe: Vec<String> = DEFAULT_SAFE.iter().map(|s| (*s).to_owned()).collect();
         safe.extend(config.rack_attack_allowed_subnets.iter().cloned());
-        Self(Arc::new(Inner { safe, hits: Mutex::new(HashMap::new()) }))
+        Self(Arc::new(Inner { safe, hits: Mutex::new(HashMap::new()), streams: Mutex::new(HashMap::new()) }))
     }
 
     fn safelisted(&self, ip: IpAddr) -> bool {
@@ -76,6 +102,17 @@ impl Guard {
         e.2 = (bucket + 1) * period;
         e.1 += 1;
         e.1 > limit
+    }
+
+    /// Reserve a streaming-connection slot for `ip`; `None` when it already holds [`MAX_STREAMS_PER_IP`].
+    pub fn acquire_stream(&self, ip: IpAddr) -> Option<StreamPermit> {
+        let mut m = self.0.streams.lock().unwrap_or_else(|e| e.into_inner());
+        let n = m.entry(ip).or_insert(0);
+        if *n >= MAX_STREAMS_PER_IP {
+            return None;
+        }
+        *n += 1;
+        Some(StreamPermit { guard: self.clone(), ip })
     }
 
     /// `login` throttle: 5 per 60 s per normalized login.
@@ -104,6 +141,7 @@ pub async fn middleware(State(g): State<Guard>, mut req: Request, next: Next) ->
     let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
     let ip = client_ip(req.headers(), peer);
     req.extensions_mut().insert(g.clone());
+    req.extensions_mut().insert(ClientIp(ip));
     if g.safelisted(ip) {
         return next.run(req).await;
     }
@@ -135,5 +173,15 @@ mod tests {
         let g = Guard::new(&Config::for_test());
         assert!(!(0..5).any(|_| g.login_throttled(" A@b.c ")));
         assert!(g.login_throttled("a@b.c"));
+    }
+
+    #[test]
+    fn stream_cap_releases_on_drop() {
+        let g = Guard::new(&Config::for_test());
+        let ip: IpAddr = "8.8.8.8".parse().unwrap();
+        let held: Vec<_> = (0..MAX_STREAMS_PER_IP).map(|_| g.acquire_stream(ip).unwrap()).collect();
+        assert!(g.acquire_stream(ip).is_none());
+        drop(held);
+        assert!(g.acquire_stream(ip).is_some());
     }
 }

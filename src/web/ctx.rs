@@ -50,6 +50,8 @@ pub struct Ctx {
     pub path_and_query: String,
     pub user: Option<User>,
     headers: Vec<(HeaderName, HeaderValue)>,
+    guard: Option<crate::api::guard::Guard>,
+    extra_cookies: Vec<Cookie<'static>>,
 }
 
 /// Authenticated context (redirects to `/login` otherwise). Derefs to [`Ctx`].
@@ -100,7 +102,30 @@ impl Ctx {
             path_and_query: parts.uri.path_and_query().map(|p| p.as_str().to_owned()).unwrap_or_default(),
             user: None,
             headers: vec![],
+            guard: parts.extensions.get::<crate::api::guard::Guard>().cloned(),
+            extra_cookies: vec![],
         }
+    }
+
+    /// Per-login throttle (shared with the JSON API): true when this login is over its limit.
+    pub fn login_throttled(&self, login: &str) -> bool {
+        self.guard.as_ref().is_some_and(|g| g.login_throttled(login))
+    }
+
+    pub fn guard(&self) -> Option<crate::api::guard::Guard> {
+        self.guard.clone()
+    }
+
+    /// Queue an extra (unsigned) cookie such as `_remember`.
+    pub fn add_cookie(&mut self, c: Cookie<'static>) {
+        self.extra_cookies.push(c);
+    }
+
+    /// Rodauth `remember_login`.
+    pub async fn remember_login(&mut self, user_id: i64) -> anyhow::Result<()> {
+        let c = auth::remember_login(&self.state, user_id).await?;
+        self.add_cookie(c);
+        Ok(())
     }
 
     pub fn csrf(&self) -> &str {
@@ -155,11 +180,18 @@ impl Ctx {
         cookie.set_same_site(SameSite::Lax);
         cookie.set_path("/");
         cookie.set_max_age(time_secs(3600));
+        cookie.set_secure(auth::secure_cookies(&self.state.config));
         self.jar = self.jar.add(cookie);
         for (k, v) in self.headers.drain(..) {
             res.headers_mut().insert(k, v);
         }
-        (self.jar, res).into_response()
+        let mut res = (self.jar, res).into_response();
+        for c in self.extra_cookies.drain(..) {
+            if let Ok(v) = HeaderValue::from_str(&c.to_string()) {
+                res.headers_mut().append(header::SET_COOKIE, v);
+            }
+        }
+        res
     }
 
     /// Respond with arbitrary content (cookie bookkeeping only).
@@ -227,7 +259,17 @@ impl Ctx {
         Ok(())
     }
 
+    /// Session from a valid `_remember` cookie when there is no live session.
+    async fn load_remembered(&mut self, parts: &Parts) {
+        if let Some(u) = auth::remembered_user(&self.state, &parts.headers).await
+            && self.start_session(u.id).await.is_ok()
+        {
+            self.user = Some(u);
+        }
+    }
+
     pub async fn end_session(&mut self) -> anyhow::Result<()> {
+        self.add_cookie(auth::forget_cookie());
         self.jar = auth::end_session(&self.state, self.jar.clone()).await?;
         Ok(())
     }
@@ -243,6 +285,8 @@ impl FromRequestParts<AppState> for Open {
         let mut ctx = Ctx::build(parts, state);
         if let Ok(auth::WebUser(u)) = auth::WebUser::from_request_parts(parts, state).await {
             ctx.user = Some(u);
+        } else {
+            ctx.load_remembered(parts).await;
         }
         Ok(Open(ctx))
     }
@@ -258,6 +302,10 @@ impl FromRequestParts<AppState> for Web {
                 Ok(Web(ctx))
             }
             Err(_) => {
+                ctx.load_remembered(parts).await;
+                if ctx.user.is_some() {
+                    return Ok(Web(ctx));
+                }
                 if parts.method == Method::GET && !ctx.htmx {
                     ctx.sess.login_redirect = Some(ctx.path_and_query.clone());
                 }
@@ -472,6 +520,10 @@ fn multipart_field(body: &[u8], name: &str) -> Option<String> {
     Some(rest[start..start + end].to_owned())
 }
 
+pub fn is_json(headers: &axum::http::HeaderMap) -> bool {
+    headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|c| c.trim_start().to_ascii_lowercase().starts_with("application/json"))
+}
+
 /// 403 unless the session's CSRF token is supplied (`_csrf_token` form field, query, or `X-CSRF-Token`);
 /// rewrites `POST` + `_method=put|patch|delete`.
 pub async fn csrf(State(state): State<AppState>, req: Request, next: Next) -> Response {
@@ -481,8 +533,16 @@ pub async fn csrf(State(state): State<AppState>, req: Request, next: Next) -> Re
         return next.run(req).await;
     }
     let (mut parts, body) = req.into_parts();
+    // JSON login (JWT) is not cookie-authenticated; a cross-site page cannot send JSON without a preflight.
+    if path == "/login" && is_json(&parts.headers) {
+        return next.run(Request::from_parts(parts, body)).await;
+    }
     let jar = SignedCookieJar::from_headers(&parts.headers, state.cookie_key.clone());
     let expected = jar.get(WEB_COOKIE).and_then(|c| serde_json::from_str::<WebSession>(c.value()).ok()).map(|s| s.csrf).unwrap_or_default();
+    // No session cookie means no valid token: reject before buffering an unauthenticated body.
+    if expected.is_empty() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
     let Ok(bytes) = axum::body::to_bytes(body, MAX_BODY).await else {
         return (StatusCode::PAYLOAD_TOO_LARGE, "Payload Too Large").into_response();
     };
@@ -508,7 +568,7 @@ pub async fn csrf(State(state): State<AppState>, req: Request, next: Next) -> Re
             }
         }
     }
-    if expected.is_empty() || token.as_deref() != Some(expected.as_str()) {
+    if !token.as_deref().is_some_and(|t| auth::ct_eq(t, &expected)) {
         return (StatusCode::FORBIDDEN, "Forbidden").into_response();
     }
     if method == Method::POST

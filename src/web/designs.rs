@@ -5,7 +5,7 @@ use std::{convert::Infallible, time::Duration};
 use axum::{
     Router,
     extract::{Path, State},
-    http::{HeaderValue, header},
+    http::{HeaderValue, StatusCode, header},
     response::{
         IntoResponse, Response,
         sse::{Event, Sse},
@@ -377,9 +377,23 @@ async fn import(w: Web, p: Params) -> R {
 }
 
 /// Live preview stream (unauthenticated like Ruby; exposes only screen images by id).
-async fn preview(State(state): State<AppState>, Path(id_s): Path<String>) -> Response {
+async fn preview(
+    State(state): State<AppState>,
+    guard: Option<axum::Extension<crate::api::guard::Guard>>,
+    ip: Option<axum::Extension<crate::api::guard::ClientIp>>,
+    Path(id_s): Path<String>,
+) -> Response {
     let sid: i64 = id_s.parse().unwrap_or(0);
+    // Cap concurrent streams per client IP; the permit lives as long as the stream.
+    let permit = match (guard, ip) {
+        (Some(axum::Extension(g)), Some(axum::Extension(ip))) => match g.acquire_stream(ip.0) {
+            Some(p) => Some(p),
+            None => return (StatusCode::TOO_MANY_REQUESTS, "Too Many Requests").into_response(),
+        },
+        _ => None,
+    };
     let stream = IntervalStream::new(tokio::time::interval(Duration::from_millis(500))).then(move |_| {
+        let _permit = &permit;
         let state = state.clone();
         async move {
             let html = match Screen::find(&state.db, sid).await {

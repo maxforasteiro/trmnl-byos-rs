@@ -22,7 +22,7 @@ mod extensions;
 mod firmware;
 pub mod guard;
 mod interrupts;
-mod jwt;
+pub(crate) mod jwt;
 mod library;
 mod serialize;
 mod validate;
