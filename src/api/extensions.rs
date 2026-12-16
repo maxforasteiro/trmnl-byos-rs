@@ -104,6 +104,14 @@ fn parse(body: &Bytes, create: bool) -> AppResult<(Attrs, Vec<i64>, Vec<i64>)> {
             }
         }
     }
+    if (create || a.contains_key("data"))
+        && let Some(m) = super::plugins_native::validate(a.get("kind").and_then(Value::as_str).unwrap_or_default(), a.get("data"))
+    {
+        errors.insert("extension".into(), json!({ "data": [m] }));
+    }
+    if create {
+        super::plugins_native::apply_defaults(&mut a);
+    }
     if !errors.is_empty() {
         return Err(invalid("extension_payload", INSTANCE, Value::Object(errors)));
     }

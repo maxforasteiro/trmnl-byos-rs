@@ -24,6 +24,7 @@ pub mod guard;
 mod interrupts;
 pub(crate) mod jwt;
 mod library;
+pub(crate) mod plugins_native;
 mod serialize;
 mod validate;
 pub mod webhooks;
@@ -46,6 +47,9 @@ pub fn router() -> Router<AppState> {
         .route("/api/firmware", get(firmware::index).post(firmware::create))
         .route("/api/firmware/{id}", get(firmware::show).patch(firmware::update).delete(firmware::delete))
         .route("/api/webhooks/{token}", webhooks::route())
+        .route("/api/webhooks/{token}/image", post(plugins_native::upload_image).layer(axum::extract::DefaultBodyLimit::max(webhooks::MAX_PAYLOAD_BYTES * 2)))
+        .route("/api/display/{token}/alias", get(plugins_native::alias))
+        .route("/api/current_screen", get(plugins_native::current_screen))
         .route("/api/extensions", get(extensions::index).post(extensions::create))
         .route("/api/extensions/{id}", get(extensions::show).patch(extensions::update).delete(extensions::delete))
         .route("/api/extensions/{extension_id}/exchanges", get(extensions::exchanges_index).post(extensions::exchanges_create))

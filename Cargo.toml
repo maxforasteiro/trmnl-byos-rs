@@ -15,6 +15,7 @@ path = "src/main.rs"
 tower = { version = "0.5", features = ["util"] }
 anyhow = "1"
 askama = "0.14"
+base64 = "0.22"
 axum = { version = "0.8", features = ["macros", "multipart"] }
 axum-extra = { version = "0.10", features = ["cookie-signed", "typed-header"] }
 bcrypt = "0.17"

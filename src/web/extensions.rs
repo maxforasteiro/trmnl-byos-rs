@@ -124,6 +124,8 @@ fn record_fields(e: &Extension) -> Fields {
         ("last_day_of_month", if e.last_day_of_month { "1" } else { "0" }.into()),
         ("start_at", e.start_at.format("%Y-%m-%dT%H:%M:%S").to_string()),
         ("days", e.days.0.join(",")),
+        ("url", e.data.get("url").and_then(Value::as_str).unwrap_or_default().to_owned()),
+        ("alias", if e.data.get("alias").and_then(Value::as_bool) == Some(true) { "1" } else { "0" }.into()),
     ] {
         f.insert(k.into(), v);
     }
@@ -206,18 +208,18 @@ fn fields_html(c: &FormCtx) -> String {
         }
     };
     let settings = format!(
-        r#"<fieldset class="column" x-data="{{kind: '{kind}'}}"><legend class="legend">Settings</legend>{}{}{}{tags_field}{}<div class="bit-toggle-field"><h2 class="bit-toggle-label">Kind</h2>{}<p class="help" x-show="kind === 'image'">Render remote images.</p><p class="help" x-show="kind === 'poll'">Render remote data.</p><p class="help" x-show="kind === 'static'">Render local data. Use the static body field, below, to supply JSON data.</p><p class="help" x-show="kind === 'webhook'">Render <a href="https://docs.trmnl.com/go/private-plugins/webhooks">TRMNL Webhooks</a> -- which are only API requests -- so you can dynamically update your extension.{webhook_extra}</p></div><div x-show="kind === 'image' || kind === 'poll'">{exchanges_block}</div>{}</fieldset>"#,
+        r#"<fieldset class="column" x-data="{{kind: '{kind}'}}"><legend class="legend">Settings</legend>{}{}{}{tags_field}{}<div class="bit-toggle-field"><h2 class="bit-toggle-label">Kind</h2>{}<p class="help" x-show="kind === 'image'">Render remote images.</p><p class="help" x-show="kind === 'poll'">Render remote data.</p><p class="help" x-show="kind === 'screenshot'">Render a web page. Set the URL below; optionally publish it at <code>/api/display/&lt;webhook token&gt;/alias</code>.</p><p class="help" x-show="kind === 'static'">Render local data. Use the static body field, below, to supply JSON data.</p><p class="help" x-show="kind === 'webhook'">Render <a href="https://docs.trmnl.com/go/private-plugins/webhooks">TRMNL Webhooks</a> -- which are only API requests -- so you can dynamically update your extension.{webhook_extra}</p></div><div x-show="kind === 'image' || kind === 'poll'">{exchanges_block}</div>{}</fieldset>"#,
         input("label", "Label"),
         input("name", "Name"),
         input("description", "Description"),
         field(e, "mode", "extension_mode", "Mode", Some("mode"), &select("extension_mode", "extension[mode]", &mode_opts, &v("mode"), "")),
-        toggle_radios("extension[kind]", "kind", &[("Image", "image"), ("Poll", "poll"), ("Static", "static"), ("Webhook", "webhook")]),
+        toggle_radios("extension[kind]", "kind", &[("Image", "image"), ("Poll", "poll"), ("Screenshot", "screenshot"), ("Static", "static"), ("Webhook", "webhook")]),
         form_field_attrs(
             "static_body",
             e,
             r#" x-show="kind === 'static'""#,
             &(label_for("extension_static_body", "Static Body", Some("static_body")) + &editor("extension_static_body", "extension[static_body]", "json", &v("static_body"), false))
-        ),
+        ) + &native_fields(e, &v("url"), v("alias") == "1"),
     );
     let units: Vec<(String, String)> = ["none", "minute", "hour", "day", "week", "month"].iter().map(|u| (capitalize(u), (*u).to_owned())).collect();
     let days: Vec<String> = v("days").split(',').filter(|d| !d.is_empty()).map(str::to_owned).collect();
@@ -460,6 +462,21 @@ fn json_field(errors: &mut Errors, f: &Fields, key: &str, array_ok: bool) -> Opt
     }
 }
 
+/// URL (screenshot kind) and public alias toggle, stored in `data.url` / `data.alias`.
+fn native_fields(e: &Errors, url: &str, alias: bool) -> String {
+    let url_field = form_field_attrs(
+        "url",
+        e,
+        r#" x-show="kind === 'screenshot'""#,
+        &(label_for("extension_url", "URL", Some("url")) + &text_input("extension_url", "extension[url]", url, r#"autocomplete="off" placeholder="https://example.com""#)),
+    );
+    let alias_field = format!(
+        r#"<div class="bit-toggle-field" x-show="kind === 'screenshot' || kind === 'image'"><label class="label" for="extension_alias">Public alias</label><input type="hidden" name="extension[alias]" value="0"><input type="checkbox" id="extension_alias" name="extension[alias]" value="1"{}></div>"#,
+        if alias { " checked" } else { "" }
+    );
+    url_field + &alias_field
+}
+
 fn parse(f: &Fields) -> Result<Attrs, Errors> {
     let mut e = Errors::new();
     let mut a = Attrs::new();
@@ -475,6 +492,16 @@ fn parse(f: &Fields) -> Result<Attrs, Errors> {
     for (k, array_ok) in [("static_body", false), ("fields", true), ("data", false)] {
         if let Some(v) = json_field(&mut e, f, k, array_ok) {
             a.insert(k.into(), v);
+        }
+    }
+    if let Some(d) = a.get_mut("data").and_then(Value::as_object_mut) {
+        match f.get("url").map(|u| u.trim()).filter(|u| !u.is_empty()) {
+            Some(u) => d.insert("url".into(), u.into()),
+            None => d.remove("url"),
+        };
+        d.insert("alias".into(), (f.get("alias").map(String::as_str) == Some("1")).into());
+        if let Some(m) = crate::api::plugins_native::validate(f.get("kind").map_or("", String::as_str), Some(&Value::Object(d.clone()))) {
+            add_error(&mut e, "url", m);
         }
     }
     let unit = require(&mut e, f, "unit");

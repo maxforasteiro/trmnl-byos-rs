@@ -10,6 +10,7 @@ pub mod liquid;
 pub mod mashup;
 pub mod mold;
 pub mod sanitize;
+pub mod screenshot;
 pub mod storage;
 pub mod vendor;
 
@@ -34,6 +35,8 @@ pub enum Source {
     Html { content: String, sanitize: bool },
     /// Local path or http(s) URL of an image. `preprocessed`: already final, stored without conversion.
     Image { location: String, preprocessed: bool },
+    /// http(s) page navigated to and screenshot directly (extension kind `screenshot`).
+    Url { url: String },
 }
 
 impl Default for Source {
@@ -114,6 +117,12 @@ pub async fn render_bytes(state: &AppState, req: &RenderRequest) -> Result<(Mold
             let html = if *sanitize { layout::plain_document(&sanitize::sanitize(content)) } else { content.clone() };
             let (w, h) = mold.viewport();
             let shot = chromium::screenshot(&state.config, &html, w, h).await?;
+            let mold = mold.clone();
+            tokio::task::spawn_blocking(move || image::render_bytes(&shot, &mold)).await??
+        }
+        Source::Url { url } => {
+            let (w, h) = mold.viewport();
+            let shot = chromium::screenshot_url(&state.config, url, w, h).await?;
             let mold = mold.clone();
             tokio::task::spawn_blocking(move || image::render_bytes(&shot, &mold)).await??
         }

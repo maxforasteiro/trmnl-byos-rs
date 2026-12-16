@@ -142,6 +142,12 @@ pub async fn upsert_screen(state: &AppState, extension_id: i64, model_id: Option
         tracing::error!(extension_id, "extension not found");
         return Ok(());
     };
+    if let Some(r) = crate::render::screenshot::render(state, &ext, model_id, device_id).await {
+        return r.map_err(|e| {
+            tracing::error!("native extension render failed: {e:#}");
+            e
+        });
+    }
     let html = build_html(state, &ext, model_id, device_id).await?;
     let payload = match ext.kind.as_str() {
         "webhook" => crate::api::webhooks::payload(&ext),
