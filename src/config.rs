@@ -1,0 +1,144 @@
+//! Settings, read once from the environment (names are the UPPERCASE of the Ruby setting).
+//! Owner: foundation. Add a field here (and to `from_lookup`) when a new setting is needed.
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail};
+use rand::RngCore;
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    // --- process / infra (not Ruby settings) ---
+    pub database_url: String,
+    pub bind: String,
+    /// Root of served/stored files (`uploads/`, `fonts/`, ...). Ruby: `public/`.
+    pub public_root: PathBuf,
+    pub chrome_url: Option<String>,
+    // --- Ruby settings (19) ---
+    pub allowed_uris: Vec<String>,
+    pub api_access_token_period: i64,
+    pub app_secret: String,
+    pub api_uri: Option<String>,
+    pub ferrum_default_timeout: u64,
+    pub ferrum_process_timeout: u64,
+    pub fonts_root: PathBuf,
+    pub git_latest_sha: Option<String>,
+    pub git_tag: Option<String>,
+    pub firmware_synchronizer: bool,
+    pub font_synchronizer: bool,
+    pub model_synchronizer: bool,
+    pub http_timeout_connect: u64,
+    pub http_timeout_read: u64,
+    pub http_timeout_write: u64,
+    pub rack_attack_allowed_subnets: Vec<String>,
+    pub sensors_path: PathBuf,
+    pub session_inactivity_limit: i64,
+    pub session_lifetime_limit: i64,
+    pub session_expiration_enabled: bool,
+    // KEYVALUE_URL (Redis) is intentionally dropped: queue + throttling live in-process / SQLite.
+}
+
+/// 100 years, used when session expiration is disabled.
+pub const NO_EXPIRY_SECS: i64 = 3_155_760_000;
+
+impl Config {
+    pub fn from_env() -> Result<Self> {
+        Self::from_lookup(|k| std::env::var(k).ok())
+    }
+
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self> {
+        let s = |k: &str| get(k).filter(|v| !v.trim().is_empty());
+        let int = |k: &str, d: i64| -> Result<i64> {
+            s(k).map_or(Ok(d), |v| v.trim().parse().with_context(|| format!("{k} must be an integer")))
+        };
+        let pos = |k: &str, d: u64| -> Result<u64> {
+            let v = int(k, d as i64)?;
+            if v <= 0 {
+                bail!("{k} must be greater than 0");
+            }
+            Ok(v as u64)
+        };
+        let boolean = |k: &str, d: bool| -> Result<bool> {
+            match s(k).map(|v| v.to_lowercase()) {
+                None => Ok(d),
+                Some(v) => match v.as_str() {
+                    "true" | "1" | "yes" | "on" | "t" => Ok(true),
+                    "false" | "0" | "no" | "off" | "f" => Ok(false),
+                    _ => bail!("{k} must be a boolean"),
+                },
+            }
+        };
+        let list = |k: &str| -> Vec<String> {
+            s(k).map(|v| v.split(',').map(|i| i.trim().to_owned()).filter(|i| !i.is_empty()).collect()).unwrap_or_default()
+        };
+        let public_root = PathBuf::from(s("PUBLIC_ROOT").unwrap_or_else(|| "public".into()));
+
+        let app_secret = match s("APP_SECRET") {
+            Some(v) if v.len() >= 64 => v,
+            Some(_) => bail!("APP_SECRET must be at least 64 characters"),
+            None => {
+                let mut b = [0u8; 40];
+                rand::rng().fill_bytes(&mut b);
+                hex::encode(b)
+            }
+        };
+        let expiry = boolean("SESSION_EXPIRATION_ENABLED", true)?;
+        let period = if expiry { int("API_ACCESS_TOKEN_PERIOD", 1800)? } else { NO_EXPIRY_SECS };
+
+        Ok(Self {
+            database_url: s("DATABASE_URL").unwrap_or_else(|| "sqlite://terminus.db?mode=rwc".into()),
+            bind: s("BIND").unwrap_or_else(|| format!("0.0.0.0:{}", s("PORT").unwrap_or_else(|| "2300".into()))),
+            chrome_url: s("CHROME_URL"),
+            allowed_uris: list("ALLOWED_URIS"),
+            api_access_token_period: period,
+            app_secret,
+            api_uri: s("API_URI"),
+            ferrum_default_timeout: pos("FERRUM_DEFAULT_TIMEOUT", 60)?,
+            ferrum_process_timeout: pos("FERRUM_PROCESS_TIMEOUT", 60)?,
+            fonts_root: s("FONTS_ROOT").map(PathBuf::from).unwrap_or_else(|| public_root.join("fonts")),
+            git_latest_sha: s("GIT_LATEST_SHA"),
+            git_tag: s("GIT_TAG"),
+            firmware_synchronizer: boolean("FIRMWARE_SYNCHRONIZER", true)?,
+            font_synchronizer: boolean("FONT_SYNCHRONIZER", true)?,
+            model_synchronizer: boolean("MODEL_SYNCHRONIZER", true)?,
+            http_timeout_connect: pos("HTTP_TIMEOUT_CONNECT", 2)?,
+            http_timeout_read: pos("HTTP_TIMEOUT_READ", 10)?,
+            http_timeout_write: pos("HTTP_TIMEOUT_WRITE", 10)?,
+            rack_attack_allowed_subnets: list("RACK_ATTACK_ALLOWED_SUBNETS"),
+            sensors_path: s("SENSORS_PATH").map(PathBuf::from).unwrap_or_else(|| public_root.join("sensors.json")),
+            session_inactivity_limit: int("SESSION_INACTIVITY_LIMIT", 1800)?,
+            session_lifetime_limit: int("SESSION_LIFETIME_LIMIT", 86400)?,
+            session_expiration_enabled: expiry,
+            public_root,
+        })
+    }
+
+    /// Deterministic config for tests: random secret, in-memory DB, tmp-free paths.
+    pub fn for_test() -> Self {
+        Self::from_lookup(|k| (k == "DATABASE_URL").then(|| "sqlite::memory:".to_owned())).expect("default config")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_and_overrides() {
+        let c = Config::from_lookup(|k| match k {
+            "SESSION_EXPIRATION_ENABLED" => Some("off".into()),
+            "ALLOWED_URIS" => Some("https://a.test, https://b.test".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(c.api_access_token_period, NO_EXPIRY_SECS);
+        assert_eq!(c.allowed_uris.len(), 2);
+        assert_eq!(c.app_secret.len(), 80);
+        assert_eq!(c.http_timeout_read, 10);
+    }
+
+    #[test]
+    fn short_secret_rejected() {
+        assert!(Config::from_lookup(|k| (k == "APP_SECRET").then(|| "short".into())).is_err());
+    }
+}
