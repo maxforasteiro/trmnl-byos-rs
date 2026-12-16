@@ -42,6 +42,8 @@ pub struct Config {
     pub session_inactivity_limit: i64,
     pub session_lifetime_limit: i64,
     pub session_expiration_enabled: bool,
+    /// JS transform sandbox; `None` unless `TRANSFORM_PROVIDER=local`. `TRANSFORM_NODE_BINARY`, `TRANSFORM_TIMEOUT_SECONDS`, `TRANSFORM_MEMORY_LIMIT_MB`, `TRANSFORM_MAX_OUTPUT_BYTES`.
+    pub transform: Option<crate::extensions::transform::Settings>,
     // KEYVALUE_URL (Redis) is intentionally dropped: queue + throttling live in-process / SQLite.
 }
 
@@ -93,6 +95,17 @@ impl Config {
         let expiry = boolean("SESSION_EXPIRATION_ENABLED", true)?;
         let period = if expiry { int("API_ACCESS_TOKEN_PERIOD", 1800)? } else { NO_EXPIRY_SECS };
 
+        let transform = if s("TRANSFORM_PROVIDER").as_deref() == Some("local") {
+            Some(crate::extensions::transform::Settings {
+                node_binary: s("TRANSFORM_NODE_BINARY").unwrap_or_else(|| "node".into()),
+                timeout: std::time::Duration::from_secs(pos("TRANSFORM_TIMEOUT_SECONDS", 5)?),
+                memory_mb: pos("TRANSFORM_MEMORY_LIMIT_MB", 128)?.max(16),
+                max_output: pos("TRANSFORM_MAX_OUTPUT_BYTES", 1_048_576)? as usize,
+            })
+        } else {
+            None
+        };
+
         Ok(Self {
             database_url: s("DATABASE_URL").unwrap_or_else(|| "sqlite://terminus.db?mode=rwc".into()),
             bind: s("BIND").unwrap_or_else(|| format!("0.0.0.0:{}", s("PORT").unwrap_or_else(|| "2300".into()))),
@@ -121,6 +134,7 @@ impl Config {
             session_inactivity_limit: int("SESSION_INACTIVITY_LIMIT", 1800)?,
             session_lifetime_limit: int("SESSION_LIFETIME_LIMIT", 86400)?,
             session_expiration_enabled: expiry,
+            transform,
             public_root,
         })
     }

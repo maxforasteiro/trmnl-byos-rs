@@ -73,6 +73,27 @@ fn merge(ctx: &mut Value, extra: Map<String, Value>) {
     }
 }
 
+/// Run the extension's JS transform over the polled data. Like larapaper, a failing transform keeps the untransformed data.
+async fn transformed(state: &AppState, ext: &Extension, sources: Map<String, Value>) -> Map<String, Value> {
+    let (Some(cfg), Some(lang), Some(code)) = (&state.config.transform, ext.transform_language.as_deref(), ext.transform_code.as_deref()) else { return sources };
+    if lang.trim().is_empty() || code.trim().is_empty() {
+        return sources;
+    }
+    let mut input = sources.clone();
+    input.insert("trmnl".into(), json!({ "plugin_settings": { "instance_name": ext.label } }));
+    match super::transform::run(cfg, lang, code, Value::Object(input)).await {
+        Ok(Value::Object(out)) => out,
+        Ok(_) => {
+            tracing::warn!(extension = ext.id, "transform output is not an object; using untransformed data");
+            sources
+        }
+        Err(e) => {
+            tracing::warn!(extension = ext.id, "transform failed ({e}); using untransformed data");
+            sources
+        }
+    }
+}
+
 /// Rendered, sanitized template for the extension kind (Ruby `Generators::*`).
 pub async fn generate(state: &AppState, ext: &Extension, ctx: Value) -> Result<String> {
     generate_sized(state, ext, ctx, "full").await
@@ -102,7 +123,7 @@ pub async fn generate_sized(state: &AppState, ext: &Extension, mut ctx: Value, s
             let exchanges = exchange::for_extension(state, ext.id).await?;
             let mut sources = exchange::coalesce(&exchanges);
             sources.insert("data".into(), exchange::idx_view(&exchanges));
-            merge(&mut ctx, sources);
+            merge(&mut ctx, transformed(state, ext, sources).await);
         }
         "static" => merge(&mut ctx, Map::from_iter([("source_1".to_owned(), ext.static_body.0.clone())])),
         "image" => {

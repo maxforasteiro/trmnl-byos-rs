@@ -36,6 +36,8 @@ pub struct Extension {
     pub template_half_vertical: Option<String>,
     pub template_quadrant: Option<String>,
     pub template_shared: Option<String>,
+    pub transform_language: Option<String>,
+    pub transform_code: Option<String>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }
@@ -63,6 +65,8 @@ impl Table for Extension {
         "template_half_vertical",
         "template_quadrant",
         "template_shared",
+        "transform_language",
+        "transform_code",
         "created_at",
         "updated_at",
     ];

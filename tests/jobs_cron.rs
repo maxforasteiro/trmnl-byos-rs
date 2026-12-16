@@ -28,6 +28,8 @@ fn ext(unit: &str, interval: i64, days: &[&str], last: bool) -> Extension {
         template_half_vertical: None,
         template_quadrant: None,
         template_shared: None,
+        transform_language: None,
+        transform_code: None,
         created_at: t,
         updated_at: t,
     }
