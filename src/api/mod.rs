@@ -26,6 +26,7 @@ pub(crate) mod jwt;
 mod library;
 mod serialize;
 mod validate;
+pub mod webhooks;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -44,6 +45,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/playlists/{id}", get(library::playlists_show).patch(library::playlists_update).delete(library::playlists_delete))
         .route("/api/firmware", get(firmware::index).post(firmware::create))
         .route("/api/firmware/{id}", get(firmware::show).patch(firmware::update).delete(firmware::delete))
+        .route("/api/webhooks/{token}", webhooks::route())
         .route("/api/extensions", get(extensions::index).post(extensions::create))
         .route("/api/extensions/{id}", get(extensions::show).patch(extensions::update).delete(extensions::delete))
         .route("/api/extensions/{extension_id}/exchanges", get(extensions::exchanges_index).post(extensions::exchanges_create))

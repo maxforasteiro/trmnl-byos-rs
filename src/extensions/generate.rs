@@ -87,11 +87,23 @@ pub async fn generate(state: &AppState, ext: &Extension, mut ctx: Value) -> Resu
             let sources = exchange::for_extension(state, ext.id).await?.iter().enumerate().map(|(i, e)| (format!("source_{}", i + 1), json!({ "url": e.template }))).collect();
             merge(&mut ctx, sources);
         }
-        "webhook" => {}
+        "webhook" => {
+            let payload = crate::api::webhooks::payload(ext);
+            let mut m = payload.as_object().cloned().unwrap_or_default();
+            m.insert("data".into(), payload);
+            merge(&mut ctx, m);
+        }
         other => return Err(Permanent(format!("Unsupported extension kind: {other}.")).into()),
     }
     let template = ext.template.as_deref().filter(|t| !t.is_empty()).unwrap_or(DEFAULT_TEMPLATE);
     Ok(port::sanitize(&port::render_template(template, &ctx)?))
+}
+
+/// `TRMNL_SKIP_DISPLAY` (larapaper `RenderPluginImage`): payload flag `true` (webhook payload or any polled source) or a script setting `window.TRMNL_SKIP_DISPLAY = true`.
+pub fn skip_display(payload: &Value, html: &str) -> bool {
+    static SCRIPT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?is)<script\b[^>]*>.*?window\.TRMNL_SKIP_DISPLAY\s*=\s*true\b.*?</script>").unwrap());
+    let flagged = |v: &Value| v.get("TRMNL_SKIP_DISPLAY") == Some(&Value::Bool(true));
+    flagged(payload) || payload.as_object().is_some_and(|m| m.values().any(flagged)) || SCRIPT.is_match(html)
 }
 
 /// Full HTML document for the screen (layout + generated content).
@@ -109,5 +121,28 @@ pub async fn upsert_screen(state: &AppState, extension_id: i64, model_id: Option
         return Ok(());
     };
     let html = build_html(state, &ext, model_id, device_id).await?;
+    let payload = match ext.kind.as_str() {
+        "webhook" => crate::api::webhooks::payload(&ext),
+        "poll" => Value::Object(exchange::coalesce(&exchange::for_extension(state, ext.id).await?)),
+        _ => Value::Null,
+    };
+    if skip_display(&payload, &html) {
+        tracing::info!(extension_id, "skipping render: TRMNL_SKIP_DISPLAY");
+        return Ok(());
+    }
     port::render_html_screen(state, port::HtmlScreen { model_id, device_id, extension_id: Some(ext.id), name: ext.screen_name(), label: ext.screen_label(), mode: ext.mode.clone(), html }).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skip_display_detection() {
+        assert!(skip_display(&json!({"TRMNL_SKIP_DISPLAY": true}), ""));
+        assert!(skip_display(&json!({"source_1": {"TRMNL_SKIP_DISPLAY": true}}), ""));
+        assert!(!skip_display(&json!({"TRMNL_SKIP_DISPLAY": "true"}), "<p>"));
+        assert!(skip_display(&json!(null), "<script>\nwindow.TRMNL_SKIP_DISPLAY = true;\n</script>"));
+        assert!(!skip_display(&json!(null), "<script>window.TRMNL_SKIP_DISPLAY = false</script>"));
+    }
 }

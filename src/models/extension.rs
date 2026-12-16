@@ -29,6 +29,8 @@ pub struct Extension {
     pub last_day_of_month: bool,
     pub start_at: NaiveDateTime,
     pub mode: String,
+    /// Public uuid of `/api/webhooks/{token}`; assigned by a DB trigger.
+    pub webhook_token: Option<String>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }
