@@ -228,6 +228,7 @@ fn record_fields(d: &Device) -> Fields {
         ("command", d.command.clone()),
         ("screen_duration", d.screen_duration.to_string()),
         ("touch_bar", d.touch_bar.clone()),
+        ("scale_level", d.scale_level.clone().unwrap_or_default()),
         ("sleep_start_at", t(d.sleep_start_at)),
         ("sleep_stop_at", t(d.sleep_stop_at)),
     ] {
@@ -257,8 +258,10 @@ async fn form_body(c: &Ctx, d: Option<&Device>, f: &Fields, errors: &Errors) -> 
         let o: Vec<(String, String)> = opts.iter().map(|(l, v)| ((*l).to_owned(), (*v).to_owned())).collect();
         field(errors, key, &id, label, Some(key), &select(&id, &format!("device[{key}]"), &o, val(f, key, ""), ""))
     };
+    let scale_opts: Vec<(String, String)> =
+        std::iter::once(("Default".to_owned(), String::new())).chain(crate::render::mashup::SCALE_LEVELS.iter().map(|s| (capitalize(s), (*s).to_owned()))).collect();
     let fieldset = format!(
-        r#"<fieldset class="column">{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}</fieldset>"#,
+        r#"<fieldset class="column">{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}</fieldset>"#,
         field(errors, "label", "device_label", "Label", None, &text_input("device_label", "device[label]", val(f, "label", ""), r#"autocomplete="off""#)),
         field(
             errors,
@@ -295,6 +298,7 @@ async fn form_body(c: &Ctx, d: Option<&Device>, f: &Fields, errors: &Errors) -> 
         field(errors, "command", "device_command", "Command", Some("command"), &select("device_command", "device[command]", &command_opts, val(f, "command", "screen_forward"), "")),
         input_row(errors, f, "device", "screen_duration", "Screen Duration", "number", "", r#"min="0""#),
         sel("touch_bar", "Touch Bar", &[("Tap", "tap"), ("Swipe", "swipe")]),
+        field(errors, "scale_level", "device_scale_level", "Scale Level", None, &select("device_scale_level", "device[scale_level]", &scale_opts, val(f, "scale_level", ""), "")),
         input_row(errors, f, "device", "sleep_start_at", "Sleep Start", "time", "", ""),
         input_row(errors, f, "device", "sleep_stop_at", "Sleep Stop", "time", "", ""),
     );
@@ -402,6 +406,14 @@ pub(crate) fn validate(f: &Fields) -> Result<Attrs, Errors> {
     for k in ["display_profile", "command", "touch_bar"] {
         if let Some(v) = require(&mut e, f, k) {
             a.insert(k.into(), v.into());
+        }
+    }
+    if let Some(v) = f.get("scale_level") {
+        let v = v.trim();
+        if v.is_empty() || crate::render::mashup::SCALE_LEVELS.contains(&v) {
+            a.insert("scale_level".into(), if v.is_empty() { serde_json::Value::Null } else { v.into() });
+        } else {
+            add_error(&mut e, "scale_level", "is not included in the list");
         }
     }
     let start = f.get("sleep_start_at").map(|v| v.trim()).filter(|v| !v.is_empty());

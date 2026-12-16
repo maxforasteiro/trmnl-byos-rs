@@ -54,6 +54,10 @@ impl Mashup {
         serde_json::from_value(v.clone()).ok()
     }
 
+    pub fn label(&self) -> String {
+        if self.name.is_empty() { format!("Mashup {}", self.layout) } else { self.name.clone() }
+    }
+
     /// Layout known and exactly one distinct-or-repeated extension id per slot.
     pub fn validate(&self) -> Result<()> {
         let n = slot_sizes(&self.layout).ok_or_else(|| anyhow!("Unknown mashup layout: {}", self.layout))?.len();
@@ -99,11 +103,7 @@ pub fn screen_classes(base: &str, scale: Option<&str>, text_scale: Option<&str>)
 /// `mashup` element (larapaper renders it with the single layout).
 pub fn build(layout: &str, screen_classes: &str, slots: &[String]) -> String {
     let inner = slots.concat();
-    if layout == "full" {
-        format!("<div class=\"{screen_classes}\">{inner}</div>")
-    } else {
-        format!("<div class=\"{screen_classes}\"><div class=\"mashup mashup--{layout}\">{inner}</div></div>")
-    }
+    if layout == "full" { format!("<div class=\"{screen_classes}\">{inner}</div>") } else { format!("<div class=\"{screen_classes}\"><div class=\"mashup mashup--{layout}\">{inner}</div></div>") }
 }
 
 /// Render a mashup to a full HTML document for `model_id`/`device_id` (members rendered at their slot size).
@@ -143,7 +143,7 @@ pub async fn render_screen(state: &AppState, m: &Mashup, text_scale: Option<&str
 pub async fn render_item(state: &AppState, item: &PlaylistItem) -> Result<()> {
     let Some(m) = item.mashup.as_ref().and_then(|j| Mashup::from_value(&j.0)) else { return Ok(()) };
     let screen = Screen::find(&state.db, item.screen_id).await?.ok_or_else(|| anyhow!("screen {} not found", item.screen_id))?;
-    render_screen(state, &m, item.text_scale_level.as_deref(), screen.model_id, screen.device_id, &screen.name, &screen.label).await?;
+    render_screen(state, &m, item.text_scale_level.as_deref(), screen.model_id, screen.device_id, &screen.name, &m.label()).await?;
     Ok(())
 }
 

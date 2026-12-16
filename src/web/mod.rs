@@ -30,6 +30,7 @@ pub mod layout;
 pub mod models;
 pub mod page;
 pub mod playlists;
+pub mod playlists_mashup;
 mod popovers_data;
 pub mod screens;
 pub mod users;

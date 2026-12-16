@@ -31,17 +31,18 @@ pub fn router() -> Router<AppState> {
         .route("/playlists/{pid}/items/new", get(item_new))
         .route("/playlists/{pid}/items/{id}", get(item_show).put(item_update).delete(item_delete))
         .route("/playlists/{pid}/items/{id}/edit", get(item_edit))
+        .merge(super::playlists_mashup::router())
         .route("/playlists/{pid}/screens", get(slideshow_current))
         .route("/playlists/{pid}/screens/{id}", get(slideshow))
 }
 
 const TIPS: &[&str] = &["Info", "New", "Search", "Clear", "View", "Edit", "Play", "Clone", "Mirror", "Delete"];
 
-async fn find(c: &Ctx, id_s: &str) -> Result<Playlist, WebErr> {
+pub(super) async fn find(c: &Ctx, id_s: &str) -> Result<Playlist, WebErr> {
     Playlist::find(&c.state.db, id(id_s)?).await?.ok_or_else(WebErr::not_found)
 }
 
-fn html_response(c: Ctx, body: String) -> axum::response::Response {
+pub(super) fn html_response(c: Ctx, body: String) -> axum::response::Response {
     c.respond(axum::response::Html(body))
 }
 
@@ -95,7 +96,7 @@ async fn index(w: Web, p: Params) -> R {
     Ok(index_response(w.0, &p, "/playlists", "Playlists", body))
 }
 
-async fn item_html(c: &Ctx, pl_id: i64, item: &PlaylistItem) -> sqlx::Result<String> {
+pub(super) async fn item_html(c: &Ctx, pl_id: i64, item: &PlaylistItem) -> sqlx::Result<String> {
     let thumb = match Screen::find(&c.state.db, item.screen_id).await? {
         Some(s) => screen_thumb_html(c, &s).await?,
         None => String::new(),
@@ -361,7 +362,9 @@ async fn item_form(c: &Ctx, pl: &Playlist, item: Option<&PlaylistItem>) -> sqlx:
             r#"<button type="button" class="bit-button-decline" data-remove="true">Cancel</button>"#.to_owned(),
         ),
     };
-    Ok(format!(r#"<form class="bit-form" action="{action}" method="post">{}{sel}<div class="form-actions">{save}{cancel}</div></form>"#, c.form_fields(method)))
+    let mashup =
+        if item.is_none() { format!(r#"<button type="button" class="bit-button" hx-get="/playlists/{}/mashups/new" hx-target="closest .bit-form">New mashup</button>"#, pl.id) } else { String::new() };
+    Ok(format!(r#"<form class="bit-form" action="{action}" method="post">{}{sel}<div class="form-actions">{save}{cancel}{mashup}</div></form>"#, c.form_fields(method)))
 }
 
 async fn item_new(w: Web, Path(pid): Path<String>) -> R {
@@ -370,7 +373,7 @@ async fn item_new(w: Web, Path(pid): Path<String>) -> R {
     Ok(html_response(w.0, body))
 }
 
-async fn find_item(c: &Ctx, pl: &Playlist, item_id: &str) -> Result<PlaylistItem, WebErr> {
+pub(super) async fn find_item(c: &Ctx, pl: &Playlist, item_id: &str) -> Result<PlaylistItem, WebErr> {
     PlaylistItem::find(&c.state.db, id(item_id)?).await?.filter(|i| i.playlist_id == pl.id).ok_or_else(WebErr::not_found)
 }
 
@@ -384,7 +387,7 @@ async fn item_show(w: Web, Path((pid, iid)): Path<(String, String)>) -> R {
 async fn item_edit(w: Web, Path((pid, iid)): Path<(String, String)>) -> R {
     let pl = find(&w, &pid).await?;
     let item = find_item(&w, &pl, &iid).await?;
-    let body = item_form(&w, &pl, Some(&item)).await?;
+    let body = if item.mashup.is_some() { super::playlists_mashup::edit_form(&w, &pl, &item).await? } else { item_form(&w, &pl, Some(&item)).await? };
     Ok(html_response(w.0, body))
 }
 

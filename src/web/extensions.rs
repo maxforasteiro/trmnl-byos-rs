@@ -55,6 +55,14 @@ pub fn router() -> Router<AppState> {
 }
 
 const TIPS: &[&str] = &["Info", "New", "Import", "Search", "Clear", "Edit", "Clone", "Download", "Delete"];
+/// Per-size mashup templates (blank = fall back to `template`; `template_shared` is prepended to every size).
+const MASHUP_TEMPLATES: [(&str, &str); 4] = [
+    ("template_shared", "Shared (mashup)"),
+    ("template_half_horizontal", "Half horizontal (mashup)"),
+    ("template_half_vertical", "Half vertical (mashup)"),
+    ("template_quadrant", "Quadrant (mashup)"),
+];
+
 const DEFAULT_TEMPLATE: &str = "<div class=\"{{ extension.css_classes }}\">\n  <div class=\"view view--full\">\n    <div class=\"layout layout--col\">\n    </div>\n  </div>\n</div>\n";
 const DAYS: [(&str, &str); 7] = [("M", "monday"), ("T", "tuesday"), ("W", "wednesday"), ("T", "thursday"), ("F", "friday"), ("S", "saturday"), ("S", "sunday")];
 
@@ -119,6 +127,10 @@ fn record_fields(e: &Extension) -> Fields {
         ("fields", pretty_json(&e.fields.0)),
         ("data", pretty_json(&e.data.0)),
         ("template", e.template.clone().unwrap_or_default()),
+        ("template_half_horizontal", e.template_half_horizontal.clone().unwrap_or_default()),
+        ("template_half_vertical", e.template_half_vertical.clone().unwrap_or_default()),
+        ("template_quadrant", e.template_quadrant.clone().unwrap_or_default()),
+        ("template_shared", e.template_shared.clone().unwrap_or_default()),
         ("interval", e.interval.to_string()),
         ("unit", e.unit.clone()),
         ("last_day_of_month", if e.last_day_of_month { "1" } else { "0" }.into()),
@@ -291,8 +303,10 @@ fn fields_html(c: &FormCtx) -> String {
         }
         None => String::new(),
     };
+    let sized: String =
+        MASHUP_TEMPLATES.iter().map(|(k, label)| field(e, k, &format!("extension_{k}"), label, None, &editor(&format!("extension_{k}"), &format!("extension[{k}]"), "liquid", &v(k), false))).collect();
     let input_col = format!(
-        r#"<fieldset class="column" x-data="{{input: 'source'}}">{}<div class="bit-toggle-field">{}{usage}</div>{}{}{}{}</fieldset>"#,
+        r#"<fieldset class="column" x-data="{{input: 'source'}}">{}<details class="mashup-templates"><summary>Mashup templates (sizes)</summary>{sized}</details><div class="bit-toggle-field">{}{usage}</div>{}{}{}{}</fieldset>"#,
         field(e, "template", "extension_template", "Template and Input", Some("template_and_input"), &editor("extension_template", "extension[template]", "liquid", &v("template"), false)),
         toggle_radios("input", "input", &[("Source", "source"), ("Sensors", "sensors"), ("Fields", "fields"), ("Data", "data")]),
         lazy("source", "source", "sources", "response"),
@@ -487,6 +501,9 @@ fn parse(f: &Fields) -> Result<Attrs, Errors> {
     }
     a.insert("description".into(), f.get("description").map(|d| d.trim()).filter(|d| !d.is_empty()).map(Value::from).unwrap_or(Value::Null));
     a.insert("template".into(), f.get("template").filter(|t| !t.trim().is_empty()).map(|t| Value::from(t.clone())).unwrap_or(Value::Null));
+    for (k, _) in MASHUP_TEMPLATES {
+        a.insert(k.into(), f.get(k).filter(|t| !t.trim().is_empty()).map(|t| Value::from(t.clone())).unwrap_or(Value::Null));
+    }
     let tags: Vec<&str> = f.get("tags").map(|t| t.split_whitespace().collect()).unwrap_or_default();
     a.insert("tags".into(), json!(tags));
     for (k, array_ok) in [("static_body", false), ("fields", true), ("data", false)] {
