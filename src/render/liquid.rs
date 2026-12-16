@@ -66,7 +66,7 @@ fn int(v: &J) -> i64 {
     }
 }
 
-fn arg<'a>(a: &'a [J], i: usize) -> Option<&'a J> {
+fn arg(a: &[J], i: usize) -> Option<&J> {
     a.get(i).filter(|v| !v.is_null())
 }
 
