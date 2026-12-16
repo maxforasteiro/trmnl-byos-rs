@@ -152,7 +152,8 @@ pub fn import_popover(c: &Ctx, path: &str, scope: &str, message: &str, extra: &s
 pub fn unique_errors(err: &sqlx::Error) -> Option<Errors> {
     let sqlx::Error::Database(d) = err else { return None };
     let rest = d.message().strip_prefix("UNIQUE constraint failed: ")?;
-    let col = rest.split(',').next()?.rsplit('.').next()?;
+    let cols: Vec<&str> = rest.split(',').filter_map(|c| c.trim().rsplit('.').next()).collect();
+    let col = cols.iter().find(|c| !c.ends_with("_id")).or(cols.first())?;
     Some(errors_one(col, "must be unique"))
 }
 

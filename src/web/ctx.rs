@@ -326,7 +326,8 @@ pub fn db_flash(err: &sqlx::Error, fields: &Params) -> Option<String> {
         _ => return None,
     };
     if let Some(rest) = msg.strip_prefix("UNIQUE constraint failed: ") {
-        let col = rest.split(',').next()?.rsplit('.').next()?.to_owned();
+        let cols: Vec<&str> = rest.split(',').filter_map(|c| c.trim().rsplit('.').next()).collect();
+        let col = cols.iter().find(|c| !c.ends_with("_id")).or(cols.first())?.to_string();
         let val = fields.any_value(&col).unwrap_or_default();
         return Some(format!("{} must be unique. Please use a value other than \"{val}\".", html::capitalize(&col)));
     }

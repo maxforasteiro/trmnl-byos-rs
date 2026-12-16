@@ -184,3 +184,8 @@ impl Browser {
         self.request(m, uri, &[], Some(format!("multipart/form-data; boundary={boundary}")), body).await
     }
 }
+
+/// Error/alert snippets of a page, for assertion messages.
+pub fn msgs(body: &str) -> String {
+    body.match_indices("class=\"message\"").chain(body.match_indices("site-alert")).map(|(i, _)| body[i..(i + 200).min(body.len())].to_owned()).collect::<Vec<_>>().join(" | ")
+}
