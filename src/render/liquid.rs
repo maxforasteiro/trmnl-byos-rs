@@ -141,6 +141,79 @@ fn named_format(name: &str) -> Option<&'static str> {
     })
 }
 
+fn operand(tok: &str, var: &str, item: &J) -> J {
+    let t = tok.trim();
+    if let Some(q) = t.strip_prefix('\'').and_then(|x| x.strip_suffix('\'')).or_else(|| t.strip_prefix('"').and_then(|x| x.strip_suffix('"'))) {
+        return json!(q);
+    }
+    match t {
+        "true" => return json!(true),
+        "false" => return json!(false),
+        "nil" | "null" => return J::Null,
+        _ => {}
+    }
+    if let Ok(n) = t.parse::<f64>() {
+        return json!(n);
+    }
+    let mut path = t.split('.');
+    if path.next() != Some(var) {
+        return J::Null;
+    }
+    path.fold(item.clone(), |cur, k| cur.get(k).cloned().or_else(|| k.parse::<usize>().ok().and_then(|i| cur.get(i).cloned())).unwrap_or(J::Null))
+}
+
+fn compare(l: &J, op: &str, r: &J) -> bool {
+    let num = |v: &J| match v {
+        J::Number(n) => n.as_f64(),
+        J::String(t) => t.trim().parse().ok(),
+        _ => None,
+    };
+    match op {
+        "==" => l == r || matches!((num(l), num(r)), (Some(a), Some(b)) if a == b),
+        "!=" | "<>" => !compare(l, "==", r),
+        "contains" => match l {
+            J::String(t) => t.contains(&s(r)),
+            J::Array(a) => a.contains(r),
+            _ => false,
+        },
+        _ => match (num(l), num(r)) {
+            (Some(a), Some(b)) => match op {
+                ">" => a > b,
+                ">=" => a >= b,
+                "<" => a < b,
+                "<=" => a <= b,
+                _ => false,
+            },
+            _ => false,
+        },
+    }
+}
+
+/// Evaluate a Liquid condition (`and`/`or` chains of comparisons or truthy operands) for one item.
+fn condition(expr: &str, var: &str, item: &J) -> bool {
+    let re = regex::Regex::new(r"\s(==|!=|<>|>=|<=|>|<|contains)\s").unwrap();
+    // Liquid evaluates `and`/`or` right to left without precedence; `or` binds loosest here, like Shopify's parser.
+    expr.split(" or ").any(|part| {
+        part.split(" and ").all(|c| match re.find(c) {
+            Some(m) => compare(&operand(&c[..m.start()], var, item), m.as_str().trim(), &operand(&c[m.end()..], var, item)),
+            None => !matches!(operand(c, var, item), J::Null | J::Bool(false)),
+        })
+    })
+}
+
+/// Minimal English pluralizer (Laravel `Str::plural` for the common regular forms).
+fn plural(w: &str) -> String {
+    let lower = w.to_lowercase();
+    let vowel_y = |l: &str| l.len() > 1 && l.ends_with('y') && !matches!(l.as_bytes()[l.len() - 2], b'a' | b'e' | b'i' | b'o' | b'u');
+    if ["s", "x", "z", "ch", "sh"].iter().any(|e| lower.ends_with(e)) {
+        format!("{w}es")
+    } else if vowel_y(&lower) {
+        format!("{}ies", &w[..w.len() - 1])
+    } else {
+        format!("{w}s")
+    }
+}
+
 const FILTERS: &[(&str, F)] = &[
     ("append_random", |v, a| Ok(json!(format!("{}{}{:04x}", s(v), arg_s(a, 0, ""), rand::rng().random::<u16>())))),
     ("days_ago", |v, a| {
@@ -226,6 +299,24 @@ const FILTERS: &[(&str, F)] = &[
             (Some(a), Some(b)) => (a.min(b), a.max(b)),
         };
         Ok(json!(rand::rng().random_range(lo..=hi)))
+    }),
+    ("json", |v, _| Ok(json!(serde_json::to_string(v).map_err(|e| e.to_string())?))),
+    ("parse_json", |v, _| Ok(serde_json::from_str::<J>(&s(v)).unwrap_or(J::Null))),
+    ("urlEncode", |v, _| Ok(json!(serde_urlencoded::to_string([("", s(v))]).unwrap_or_default().trim_start_matches('=').replace('+', "%20")))),
+    ("strip_html", |v, _| Ok(json!(regex::Regex::new(r"(?s)<[^>]*>").unwrap().replace_all(&s(v), "")))),
+    ("pluralize", |v, a| {
+        let n = arg(a, 0).map_or(2, int);
+        let w = s(v);
+        Ok(json!(if n == 1 { format!("{n} {w}") } else { format!("{n} {}", plural(&w)) }))
+    }),
+    ("where_exp", |v, a| {
+        let (var, expr) = (arg_s(a, 0, ""), arg_s(a, 1, ""));
+        Ok(match v {
+            J::Array(l) => J::Array(l.iter().filter(|i| condition(&expr, &var, i)).cloned().collect()),
+            J::Object(m) => J::Array(m.values().filter(|i| condition(&expr, &var, i)).cloned().collect()),
+            J::String(t) => json!([t]),
+            _ => json!([]),
+        })
     }),
     ("sample", |v, _| {
         let l = v.as_array().map(Vec::as_slice).unwrap_or_default();
@@ -374,6 +465,17 @@ mod tests {
         assert_eq!(r("{% assign f = l | find_by: 'a', 2 %}{{ f.n }}", c.clone()), "y");
         assert_eq!(r("{% assign g = l | group_by: 'n' %}{{ g.x[0].a }}", c), "1");
         assert_eq!(r("{{ '1,2' | split: ',' | map_to_i | join: '-' }}", json!({})), "1-2");
+    }
+
+    #[test]
+    fn larapaper_extras() {
+        let c = json!({"l": [{"a": 1}, {"a": 5}], "o": {"k": [1, "x"]}});
+        assert_eq!(r("{{ o | json }}", c.clone()), r#"{"k":[1,"x"]}"#);
+        assert_eq!(r("{% assign p = '{\"a\":[1,2]}' | parse_json %}{{ p.a[1] }}", json!({})), "2");
+        assert_eq!(r("{{ 'a b&c/d' | urlEncode }}", json!({})), "a%20b%26c%2Fd");
+        assert_eq!(r("{{ '<p>Hi <b>there</b></p>' | strip_html }}", json!({})), "Hi there");
+        assert_eq!(r("{{ 'box' | pluralize: 1 }}|{{ 'box' | pluralize: 3 }}|{{ 'city' | pluralize }}", json!({})), "1 box|3 boxes|2 cities");
+        assert_eq!(r("{% assign w = l | where_exp: 'i', 'i.a > 2' %}{{ w | size }}", c), "1");
     }
 
     #[test]
