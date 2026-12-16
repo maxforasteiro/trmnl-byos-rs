@@ -26,6 +26,7 @@ use crate::{
     state::AppState,
 };
 
+mod catalog;
 mod exchanges;
 mod gallery;
 
@@ -35,6 +36,8 @@ pub fn router() -> Router<AppState> {
         .route("/extensions/new", get(new))
         .route("/extensions/import", post(import))
         .route("/extensions/gallery", get(gallery::index).post(gallery::import))
+        .route("/extensions/gallery/{id}", get(gallery::show))
+        .route("/extensions/catalog", get(catalog::index).post(catalog::install))
         .route("/extensions/{id}/edit", get(edit))
         .route("/extensions/{id}", axum::routing::put(update).delete(delete))
         .route("/extensions/{id}/build", post(build))
@@ -75,7 +78,7 @@ async fn index_body(c: &Ctx, query: &str) -> sqlx::Result<String> {
             card(e.id, "extension", &inner)
         })
         .collect();
-    let gallery = r#"<a class="bit-button-accept" href="/extensions/gallery">Gallery</a>"#;
+    let gallery = r#"<a class="bit-button-accept" href="/extensions/catalog">Catalog</a><a class="bit-button-accept" href="/extensions/gallery">Gallery</a>"#;
     let import = popover_trigger(Some("import"), "import", "upload", 25, 25);
     let form = format!(
         r#"<form action="/extensions/import" method="post" enctype="multipart/form-data" class="bit-form" hx-post="/extensions/import" hx-encoding="multipart/form-data" hx-trigger="change" hx-target=".site-body" hx-select=".site-body">{}<p>Please attach a zip file to import a previously exported extension into your collection.</p><input type="file" id="extension_attachment" name="extension[attachment]" class="value" accept="application/zip"></form>"#,

@@ -6,6 +6,6 @@
 
 # Web UI leftovers
 
-- Gallery import uses a minimal transformer (settings.yml + `full.liquid`); Ruby's remote transformers handle more strategies/templates.
+- Gallery/catalog import (`extensions/catalog.rs::transform`) handles `---` settings, shared.liquid prepend and half/quadrant fallback; per-layout templates and Ruby's remote transformers are not supported.
 - Assets: rebuild `static/` with `assets/build.sh` (needs `npm ci` in `assets/`); `ASSETS_ROOT` overrides the static dir (default `<crate>/static`).
 - `tools/gen_popovers.py` regenerates `templates/popovers/**` + `src/web/popovers_data.rs` from the Ruby ERB.

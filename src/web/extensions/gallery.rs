@@ -2,13 +2,15 @@
 
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use axum::extract::Path;
+
+use serde_json::Value;
 
 use crate::{
+    extensions::catalog,
     jobs::scheduler,
-    models::{Attrs, attrs, extension::Extension, extension_exchange::ExtensionExchange},
+    models::{extension::Extension, extension_exchange::ExtensionExchange},
     web::{
-        archive,
         ctx::{Ctx, Params, R, Web, db_flash},
         html::*,
         page::*,
@@ -21,6 +23,26 @@ struct Recipe {
     screenshot: String,
     installs: i64,
     forks: i64,
+    bio: String,
+}
+
+const SORTS: [(&str, &str); 3] = [("newest", "Newest"), ("popularity", "Popularity"), ("oldest", "Oldest")];
+
+fn sort_of(p: &Params) -> &'static str {
+    SORTS.iter().map(|s| s.0).find(|s| p.get("sort") == Some(s)).unwrap_or("newest")
+}
+
+fn recipe(r: &Value) -> Recipe {
+    let n = |k: &str| r.get(k).and_then(Value::as_i64).or_else(|| r.get("stats").and_then(|s| s.get(k)).and_then(Value::as_i64)).unwrap_or(0);
+    let s = |k: &str| r.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+    Recipe {
+        id: r.get("id").and_then(Value::as_i64).unwrap_or(0),
+        name: s("name"),
+        screenshot: s("screenshot_url"),
+        installs: n("installs"),
+        forks: n("forks"),
+        bio: ammonia::clean(r.pointer("/author_bio/description").and_then(Value::as_str).unwrap_or_default()),
+    }
 }
 
 const API_ERROR: &str = "Unable to process TRMNL API.";
@@ -29,35 +51,46 @@ fn client(c: &Ctx) -> Option<reqwest::Client> {
     reqwest::Client::builder().timeout(Duration::from_secs(c.state.config.http_timeout_read.max(1))).build().ok()
 }
 
-async fn load(c: &Ctx, query: &str, page: Option<i64>) -> Result<(Vec<Recipe>, bool), String> {
+async fn load(c: &Ctx, query: &str, sort: &str, page: Option<i64>) -> Result<(Vec<Recipe>, bool), String> {
     let base = c.state.config.trmnl_api_uri.trim_end_matches('/');
-    let mut url = format!("{base}/recipes.json?search={}", urlencode(query));
+    let mut url = format!("{base}/recipes.json?search={}&sort-by={sort}", urlencode(query));
     if let Some(p) = page {
         url.push_str(&format!("&page={p}"));
     }
     let res = client(c).ok_or(API_ERROR)?.get(&url).send().await.map_err(|_| API_ERROR)?;
     let json: Value = res.error_for_status().map_err(|_| API_ERROR)?.json().await.map_err(|_| API_ERROR)?;
     let items = json.get("data").unwrap_or(&json).as_array().cloned().unwrap_or_default();
-    let n = |v: &Value, k: &str| v.get(k).and_then(Value::as_i64).or_else(|| v.get("stats").and_then(|s| s.get(k)).and_then(Value::as_i64)).unwrap_or(0);
-    let recipes = items
-        .iter()
-        .map(|r| Recipe {
-            id: r.get("id").and_then(Value::as_i64).unwrap_or(0),
-            name: r.get("name").and_then(Value::as_str).unwrap_or_default().to_owned(),
-            screenshot: r.get("screenshot_url").and_then(Value::as_str).unwrap_or_default().to_owned(),
-            installs: n(r, "installs"),
-            forks: n(r, "forks"),
-        })
-        .collect();
     let more = json.get("next_page_url").is_some_and(Value::is_string) || json.pointer("/meta/more").and_then(Value::as_bool).unwrap_or(false);
-    Ok((recipes, more))
+    Ok((items.iter().map(recipe).collect(), more))
+}
+
+/// Single recipe: `/recipes/{id}.json`, falling back to `?search=<id>` (larapaper `previewRecipe`).
+async fn load_one(c: &Ctx, id: i64) -> Option<Recipe> {
+    let base = c.state.config.trmnl_api_uri.trim_end_matches('/');
+    let cl = client(c)?;
+    let get = |url: String| {
+        let cl = cl.clone();
+        async move { cl.get(url).send().await.ok()?.error_for_status().ok()?.json::<Value>().await.ok() }
+    };
+    if let Some(j) = get(format!("{base}/recipes/{id}.json")).await {
+        return Some(recipe(j.get("data").unwrap_or(&j)));
+    }
+    let j = get(format!("{base}/recipes.json?search={id}")).await?;
+    j.get("data")?.as_array()?.iter().find(|r| r.get("id").and_then(Value::as_i64) == Some(id)).map(recipe)
+}
+
+pub(super) fn sort_links(path: &str, query: &str, sort: &str) -> String {
+    let links: String =
+        SORTS.iter().map(|(v, l)| format!(r#"<a class="{}" href="{path}?query={}&sort={v}">{l}</a>"#, if *v == sort { "bit-button-accept" } else { "bit-button" }, urlencode(query))).collect();
+    format!(r#"<nav class="bit-sort">{links}</nav>"#)
 }
 
 pub async fn index(w: Web, p: Params) -> R {
     let mut c = w.0;
     let query = p.query().to_owned();
     let page = p.int("page");
-    let (recipes, more) = match load(&c, &query, page).await {
+    let sort = sort_of(&p);
+    let (recipes, more) = match load(&c, &query, sort, page).await {
         Ok(v) => v,
         Err(m) => {
             c.flash_now_alert(m);
@@ -69,7 +102,7 @@ pub async fn index(w: Web, p: Params) -> R {
         .iter()
         .map(|r| {
             let inner = format!(
-                r#"<h2 class="label">{}</h2>{}<div class="info"><span>{}</span><span>{}</span></div><div class="actions"><form action="/extensions/gallery" method="post">{}{}<button type="submit" class="action bit-button bit-tooltip-trigger" interestfor="tooltip-action-import">{}</button></form><a href="{}/api/plugin_settings/{}/archive" class="action bit-tooltip-trigger" interestfor="tooltip-action-download" download="{}.zip">{}</a></div>"#,
+                r#"<h2 class="label">{}</h2>{}<div class="info"><span>{}</span><span>{}</span></div><div class="actions"><form action="/extensions/gallery" method="post">{}{}<button type="submit" class="action bit-button bit-tooltip-trigger" interestfor="tooltip-action-import">{}</button></form><a href="/extensions/gallery/{}" class="action bit-tooltip-trigger" interestfor="tooltip-action-preview">{}</a><a href="{}/api/plugin_settings/{}/archive" class="action bit-tooltip-trigger" interestfor="tooltip-action-download" download="{}.zip">{}</a></div>"#,
                 esc(&r.name),
                 screen_thumb(r.id, &r.name, &r.screenshot, 800, 480),
                 pluralize("connection", "s", r.installs.max(0) as usize),
@@ -77,6 +110,8 @@ pub async fn index(w: Web, p: Params) -> R {
                 c.csrf_field(),
                 hidden("id", &r.id.to_string()),
                 icon("plus", "Import", 25, 25),
+                r.id,
+                icon("eye", "Preview", 25, 25),
                 esc(&base),
                 r.id,
                 esc(&r.name),
@@ -86,69 +121,28 @@ pub async fn index(w: Web, p: Params) -> R {
         })
         .collect();
     if more {
-        let next = format!("/extensions/gallery?page={}&query={}", page.unwrap_or(1) + 1, urlencode(&query));
+        let next = format!("/extensions/gallery?page={}&query={}&sort={sort}", page.unwrap_or(1) + 1, urlencode(&query));
         cards.push_str(&format!(r#"<li class="bit-card" hx-get="{next}" hx-select=".bit-card" hx-trigger="revealed" hx-push-url="true">Loading...</li>"#));
     }
     let gallery = if recipes.is_empty() { format!(r#"<div class="bit-gallery">{}</div>"#, empty("No recipes found.")) } else { format!(r#"<ul class="bit-gallery">{cards}</ul>"#) };
     let head = format!(
         r#"<header class="bit-header"><ul class="bit-breadcrumbs"><li class="bit-breadcrumb"><a class="link" href="/extensions">Extensions</a></li><li class="bit-breadcrumb">Gallery{}</li></ul><div class="bit-actions">{}</div></header>"#,
         info_trigger("overview", 20),
-        search_gallery("/extensions/gallery", &query)
+        sort_links("/extensions/gallery", &query, sort) + &search_gallery("/extensions/gallery", &query)
     );
     let body = format!(
         r#"<section class="bit-page page-extensions">{head}<p class="bit-text-center">⚠️ Import support is experimental and might require manual adjustment on your part to make the imported extension work. ⚠️</p>{gallery}{}{}</section>"#,
-        tooltips(&["Info", "Search", "Clear", "Import", "Download"]),
+        tooltips(&["Info", "Search", "Clear", "Import", "Preview", "Download"]),
         popover("extensions/gallery/index", "overview"),
     );
-    let path = format!("/extensions/gallery?query={}{}", urlencode(&query), page.map(|p| format!("&page={p}")).unwrap_or_default());
+    let path = format!("/extensions/gallery?query={}&sort={sort}{}", urlencode(&query), page.map(|p| format!("&page={p}")).unwrap_or_default());
     let c = if c.htmx { c.push_url(&path) } else { c };
     Ok(c.page("Gallery", body))
 }
 
-/// Minimal Terminus transformation of a TRMNL plugin archive (`settings.yml` + liquid templates).
-fn transform(files: &[(String, Vec<u8>)]) -> Result<(Attrs, Vec<Attrs>), String> {
-    let get = |n: &str| files.iter().find(|(name, _)| name == n).map(|(_, b)| String::from_utf8_lossy(b).into_owned());
-    let settings = get("settings.yml").ok_or("Import settings.yml is missing.")?;
-    let y: Value = serde_yaml::from_str::<serde_yaml::Value>(&settings).ok().and_then(|y| serde_json::to_value(y).ok()).ok_or("Import settings.yml is invalid.")?;
-    let name = y.get("name").and_then(Value::as_str).ok_or("Import name is missing.")?.to_owned();
-    let slug: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-    let kind = match y.get("strategy").and_then(Value::as_str).unwrap_or("polling") {
-        "webhook" => "webhook",
-        "static" => "static",
-        _ => "poll",
-    };
-    let template = ["full.liquid", "full.html.liquid", "markup_full.liquid"].iter().find_map(|n| get(n)).unwrap_or_default();
-    let mut values = serde_json::Map::new();
-    for f in y.get("custom_fields").and_then(Value::as_array).into_iter().flatten() {
-        if let (Some(k), Some(d)) = (f.get("keyname").and_then(Value::as_str), f.get("default")) {
-            values.insert(k.into(), d.clone());
-        }
-    }
-    let ext = attrs(json!({
-        "name": slug, "label": name, "kind": kind, "template": template,
-        "fields": y.get("custom_fields").cloned().unwrap_or(json!([])),
-        "data": { "values": values },
-        "static_body": y.get("static_data").and_then(Value::as_str).and_then(|s| serde_json::from_str::<Value>(s).ok()).unwrap_or(json!({})),
-        "description": y.get("description").cloned().unwrap_or(Value::Null),
-    }));
-    let urls = y.get("polling_url").and_then(Value::as_str).unwrap_or_default().trim().replace(',', "\n");
-    let exchanges = if kind == "poll" && !urls.is_empty() {
-        let headers: serde_json::Map<String, Value> =
-            y.get("polling_headers").and_then(Value::as_str).unwrap_or_default().split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_owned(), Value::from(v))).collect();
-        vec![attrs(json!({ "template": urls, "verb": y.get("polling_verb").and_then(Value::as_str).unwrap_or("get").to_lowercase(), "headers": headers }))]
-    } else {
-        vec![]
-    };
-    Ok((ext, exchanges))
-}
-
-async fn import_recipe(c: &Ctx, id: i64) -> Result<i64, String> {
-    const DOWNLOAD: &str = "Unable to download archive.";
-    let url = format!("{}/api/plugin_settings/{id}/archive", c.state.config.trmnl_api_uri.trim_end_matches('/'));
-    let res = client(c).ok_or(DOWNLOAD)?.get(&url).send().await.map_err(|_| DOWNLOAD)?;
-    let bytes = res.error_for_status().map_err(|_| DOWNLOAD)?.bytes().await.map_err(|_| DOWNLOAD)?;
-    let files = archive::unzip(&bytes).map_err(|e| format!("Import {e}."))?;
-    let (a, exchanges) = transform(&files)?;
+/// Create the extension (+ exchanges) from plugin files and schedule it. Shared with the community catalog.
+pub(super) async fn install_files(c: &Ctx, files: &[(String, Vec<u8>)]) -> Result<i64, String> {
+    let (a, exchanges) = catalog::transform(files)?;
     let result: sqlx::Result<Extension> = async {
         let mut tx = c.state.db.begin().await?;
         let ext = Extension::create(&mut *tx, &a).await?;
@@ -169,6 +163,11 @@ async fn import_recipe(c: &Ctx, id: i64) -> Result<i64, String> {
     }
 }
 
+async fn import_recipe(c: &Ctx, id: i64) -> Result<i64, String> {
+    let url = format!("{}/api/plugin_settings/{id}/archive", c.state.config.trmnl_api_uri.trim_end_matches('/'));
+    install_files(c, &catalog::download(&url, None).await?).await
+}
+
 pub async fn import(w: Web, p: Params) -> R {
     let c = w.0;
     let Some(id) = p.int("id") else { return Ok(c.redirect_alert("/extensions/gallery", "Gallery id must be filled.")) };
@@ -176,4 +175,23 @@ pub async fn import(w: Web, p: Params) -> R {
         Ok(eid) => Ok(c.redirect_notice("/extensions/gallery", format!(r#"<a href="/extensions/{eid}/edit">Extension imported!</a>"#))),
         Err(m) => Ok(c.redirect_alert("/extensions/gallery", m)),
     }
+}
+
+pub async fn show(w: Web, Path(id): Path<String>) -> R {
+    let c = w.0;
+    let id = crate::web::ctx::id(&id)?;
+    let Some(r) = load_one(&c, id).await else { return Ok(c.redirect_alert("/extensions/gallery", API_ERROR)) };
+    let base = c.state.config.trmnl_api_uri.trim_end_matches('/').to_owned();
+    let body = format!(
+        r#"<section class="bit-page page-extensions"><header class="bit-header"><ul class="bit-breadcrumbs"><li class="bit-breadcrumb"><a class="link" href="/extensions">Extensions</a></li><li class="bit-breadcrumb"><a class="link" href="/extensions/gallery">Gallery</a></li><li class="bit-breadcrumb">{}</li></ul></header>{}<div class="bit-text-center">{}</div><p class="bit-text-center">{} · {}</p><form action="/extensions/gallery" method="post">{}{}<button type="submit" class="bit-button-accept">Import</button> <a class="bit-button" href="{base}/recipes/{}" rel="noopener noreferrer" target="_blank">Details</a></form></section>"#,
+        esc(&r.name),
+        screen_img(&r.screenshot),
+        r.bio,
+        pluralize("connection", "s", r.installs.max(0) as usize),
+        pluralize("fork", "s", r.forks.max(0) as usize),
+        c.csrf_field(),
+        hidden("id", &r.id.to_string()),
+        r.id,
+    );
+    Ok(c.page(&r.name, body))
 }
