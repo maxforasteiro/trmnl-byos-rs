@@ -142,6 +142,14 @@ impl Browser {
         self.form("PUT", uri, fields, &[]).await
     }
 
+    pub async fn htmx_put(&mut self, uri: &str, fields: &[(&str, &str)]) -> Resp {
+        self.form("PUT", uri, fields, &[("hx-request", "true")]).await
+    }
+
+    pub async fn htmx_post(&mut self, uri: &str, fields: &[(&str, &str)]) -> Resp {
+        self.form("POST", uri, fields, &[("hx-request", "true")]).await
+    }
+
     pub async fn delete(&mut self, uri: &str) -> Resp {
         self.form("DELETE", uri, &[], &[("hx-request", "true")]).await
     }

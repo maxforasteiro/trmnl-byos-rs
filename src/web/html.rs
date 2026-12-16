@@ -366,8 +366,14 @@ pub fn text_input(id: &str, name: &str, value: &str, extra: &str) -> String {
 
 pub fn select(id: &str, name: &str, options: &[(String, String)], selected: &str, extra: &str) -> String {
     let mut o = format!(r#"<select id="{id}" name="{name}" class="value" {extra}>"#);
+    let mut found = false;
     for (label, value) in options {
-        let sel = if value == selected { " selected" } else { "" };
+        let sel = if value == selected && !found {
+            found = true;
+            " selected"
+        } else {
+            ""
+        };
         write!(o, r#"<option value="{}"{sel}>{}</option>"#, esc(value), esc(label)).unwrap();
     }
     o.push_str("</select>");

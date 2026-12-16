@@ -155,3 +155,13 @@ pub fn unique_errors(err: &sqlx::Error) -> Option<Errors> {
     let col = rest.split(',').next()?.rsplit('.').next()?;
     Some(errors_one(col, "must be unique"))
 }
+
+/// Stored image URL of a screen, or the blank placeholder.
+pub fn screen_uri(s: &crate::models::screen::Screen) -> String {
+    s.image_id().map(|i| format!("/uploads/{i}")).unwrap_or_else(|| asset("blank.svg"))
+}
+
+/// Thumbnail + popover for a stored screen, falling back to the model's dimensions.
+pub fn screen_thumb_for(s: &crate::models::screen::Screen, model_w: i64, model_h: i64) -> String {
+    screen_thumb(s.id, &s.label, &screen_uri(s), s.image_width().unwrap_or(model_w), s.image_height().unwrap_or(model_h))
+}
