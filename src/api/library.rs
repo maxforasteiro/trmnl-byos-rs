@@ -15,7 +15,7 @@ use super::{
 use crate::{
     auth::ApiUser,
     error::{AppError, AppResult, Problem},
-    jobs::kind,
+    render,
     models::{Attrs, attrs, model::Model, playlist::Playlist, playlist_item::PlaylistItem, screen::Screen},
     state::AppState,
 };
@@ -115,29 +115,21 @@ fn screen_failure(detail: String) -> AppError {
     AppError::new(Problem::new(StatusCode::UNPROCESSABLE_ENTITY).typed("screen_payload").detail(detail).instance(SCREENS))
 }
 
-/// `Screens::Upserter`: store the screen row and hand the rendering to the render job.
+/// `Screens::Upserter`: render (HTML) or fetch (image URI) and store, upserting on `(name, model_id)`.
 async fn upsert(state: &AppState, a: &Attrs) -> AppResult<Screen> {
-    let has = |k: &str| a.get(k).is_some_and(|v| !v.is_null());
-    if !has("content") && !has("uri") {
-        let shown: Map<String, Value> = a.iter().filter(|(k, _)| !matches!(k.as_str(), "playlist_id")).map(|(k, v)| (k.clone(), v.clone())).collect();
-        return Err(screen_failure(format!("Invalid attributes for screen upsert: {}.", Value::Object(shown))));
-    }
-    let model_id = a["model_id"].as_i64().unwrap_or_default();
-    let name = a["name"].as_str().unwrap_or_default();
-    let mut conn = state.db.acquire().await?;
-    let row = attrs(json!({ "label": a["label"] }));
-    let screen = Screen::upsert(&mut conn, model_id, name, &row).await.map_err(|e| AppError::from_db(e, Some(a)).instance(SCREENS))?;
-    drop(conn);
-    let mut job = Map::new();
-    job.insert("screen_id".into(), screen.id.into());
-    for k in ["model_id", "name", "label", "mode", "content", "uri", "preprocessed"] {
-        if let Some(v) = a.get(k) {
-            job.insert(k.into(), v.clone());
+    let text = |k: &str| a.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+    let (name, label) = (text("name").unwrap_or_default(), text("label").unwrap_or_default());
+    let mut req = match (text("content"), text("uri")) {
+        (Some(content), _) => render::RenderRequest::html(name, label, content),
+        (None, Some(uri)) => render::RenderRequest::image(name, label, uri, a.get("preprocessed").and_then(Value::as_bool).unwrap_or(false)),
+        (None, None) => {
+            let shown: Map<String, Value> = a.iter().filter(|(k, _)| k.as_str() != "playlist_id").map(|(k, v)| (k.clone(), v.clone())).collect();
+            return Err(screen_failure(format!("Invalid attributes for screen upsert: {}.", Value::Object(shown))));
         }
-    }
-    job.insert("kind".into(), "general".into());
-    state.jobs.enqueue(kind::SCREEN_UPSERT, json!([job])).await?;
-    Ok(screen)
+    };
+    req.model_id = a.get("model_id").and_then(Value::as_i64);
+    req.mode = text("mode");
+    render::render_screen(state, req).await.map_err(|e| screen_failure(e.to_string()))
 }
 
 pub async fn screens_index(_: ApiUser, State(state): State<AppState>) -> Out {
@@ -183,10 +175,7 @@ pub async fn screens_update(_: ApiUser, State(state): State<AppState>, Path(raw)
 pub async fn screens_delete(_: ApiUser, State(state): State<AppState>, Path(raw): Path<String>) -> Out {
     let sid = id(&raw)?;
     let s = Screen::find(&state.db, sid).await?.ok_or_else(AppError::not_found)?;
-    Screen::delete(&state.db, sid).await?;
-    if let Some(image) = s.image_id() {
-        state.jobs.enqueue(kind::STORE_DELETE, json!([image])).await?;
-    }
+    render::delete_screen(&state, sid).await?;
     Ok(data(serialize::screen(&s)))
 }
 

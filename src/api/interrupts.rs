@@ -5,6 +5,7 @@ use serde_json::json;
 
 use super::upload_path;
 use crate::{
+    render,
     state::AppState,
     error::{AppError, AppResult},
     jobs::kind,
@@ -54,75 +55,49 @@ enum Dir {
     Last,
 }
 
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
-}
-
-fn page(class: &str, inner: &str) -> String {
-    format!("<main class=\"{class}\">{inner}</main>")
-}
-
-/// Render (or fetch cached) an interrupt screen. Cached kinds (welcome, sleep, identify) are rendered once per
-/// (device, model, kind); the others are upserted by `(name, model_id)` on every call.
-pub async fn show_screen(state: &AppState, device: &Device, kind_: &str, html: String, cached: bool) -> AppResult<Screen> {
-    let a = device.screen_attributes(kind_);
-    if cached {
-        let f = attrs(json!({ "device_id": device.id, "model_id": device.model_id, "kind": kind_ }));
-        if let Some(s) = Screen::find_by(&state.db, &f).await? {
-            return Ok(s);
+/// Render (or fetch the cached) interrupt screen via the render pipeline. If rendering is unavailable (no
+/// Chromium, ...) fall back to an image-less screen row so the device loop keeps working.
+async fn interrupt_screen(state: &AppState, device: &Device, kind_: &str, message: Option<&str>) -> AppResult<Screen> {
+    match render::render_interrupt(state, device, kind_, message).await {
+        Ok(s) => Ok(s),
+        Err(e) => {
+            tracing::warn!(error = %e, kind = kind_, "interrupt screen render failed; using placeholder");
+            let a = device.screen_attributes(kind_);
+            let name = a["name"].as_str().unwrap_or_default().to_owned();
+            let mut row = Attrs::new();
+            for k in ["label", "device_id", "kind"] {
+                row.insert(k.into(), a[k].clone());
+            }
+            let mut conn = state.db.acquire().await?;
+            Ok(Screen::upsert(&mut conn, device.model_id, &name, &row).await?)
         }
     }
-    let name = a["name"].as_str().unwrap_or_default().to_owned();
-    let mut conn = state.db.acquire().await?;
-    let mut row = Attrs::new();
-    for k in ["label", "device_id", "kind"] {
-        row.insert(k.into(), a[k].clone());
-    }
-    let screen = Screen::upsert(&mut conn, device.model_id, &name, &row).await?;
-    drop(conn);
-    let job = json!([{
-        "screen_id": screen.id, "model_id": device.model_id, "device_id": device.id,
-        "name": name, "label": a["label"], "kind": kind_, "content": html,
-    }]);
-    state.jobs.enqueue(kind::SCREEN_UPSERT, job).await?;
-    Ok(screen)
 }
 
 pub async fn welcome(state: &AppState, d: &Device) -> AppResult<Screen> {
-    let html = page("light", &format!("<h1>Welcome to Terminus!</h1><dl><dt class=\"key\">ID:</dt><dd class=\"value\">{}</dd></dl>", d.id));
-    show_screen(state, d, "welcome", html, true).await
+    interrupt_screen(state, d, "welcome", None).await
 }
 
 pub async fn error_screen(state: &AppState, d: &Device, message: &str) -> AppResult<Screen> {
-    let html = page("light", &format!("<h1>Display Error!</h1><p class=\"message\">{}</p>", esc(message)));
-    show_screen(state, d, "error", html, false).await
+    interrupt_screen(state, d, "error", Some(message)).await
 }
 
 async fn sleep_screen(state: &AppState, d: &Device) -> AppResult<Screen> {
-    show_screen(state, d, "sleep", page("dark", "<p class=\"hero\">🌌</p>"), true).await
+    interrupt_screen(state, d, "sleep", None).await
 }
 
 async fn identify_screen(state: &AppState, d: &Device) -> AppResult<Screen> {
-    let inner = format!(
-        "<h1>Device Identification</h1><dl><dt class=\"key\">ID:</dt><dd class=\"value\">{}</dd></dl>\
-         <dl><dt class=\"key\">Label:</dt><dd class=\"value\">{}</dd></dl>\
-         <dl><dt class=\"key\">Firmware Version:</dt><dd class=\"value\">{}</dd></dl>",
-        d.id,
-        esc(d.label.as_deref().unwrap_or_default()),
-        esc(d.firmware_version.as_deref().unwrap_or_default())
-    );
-    show_screen(state, d, "identify", page("light", &inner), true).await
+    interrupt_screen(state, d, "identify", None).await
 }
 
 async fn guest_screen(state: &AppState, d: &Device) -> AppResult<Screen> {
-    let s = show_screen(state, d, "guest", page("light", "<h1>Welcome To Our Place!</h1>"), false).await?;
+    let s = interrupt_screen(state, d, "guest", None).await?;
     Device::update(&state.db, d.id, &attrs(json!({ "screen_id": s.id }))).await?;
     Ok(s)
 }
 
 async fn refresh_screen(state: &AppState, d: &Device) -> AppResult<Screen> {
-    let inner = "<h1>Screen Refresh</h1><p class=\"message\">Your screen is being updated and will be displayed shortly...</p>";
-    show_screen(state, d, "refresh", page("light", inner), false).await
+    interrupt_screen(state, d, "refresh", None).await
 }
 
 fn fmt(t: NaiveDateTime) -> String {

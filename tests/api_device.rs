@@ -1,16 +1,18 @@
+mod api_support;
 mod common;
 
 use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
+use api_support::Env;
 use common::*;
 use serde_json::{Value, json};
 use trmnl_byos::models::{attrs, device::Device, device_log::DeviceLog, playlist::Playlist, screen::Screen};
 
 const MAC: &str = "AA:BB:CC:DD:EE:01";
 
-async fn call(t: &TestApp, uri: &str, headers: &[(&str, &str)]) -> axum::http::Response<Body> {
+async fn call(t: &Env, uri: &str, headers: &[(&str, &str)]) -> axum::http::Response<Body> {
     let mut b = Request::get(uri);
     for (k, v) in headers {
         b = b.header(*k, *v);
@@ -18,7 +20,7 @@ async fn call(t: &TestApp, uri: &str, headers: &[(&str, &str)]) -> axum::http::R
     t.send(b.body(Body::empty()).unwrap()).await
 }
 
-async fn setup_device(t: &TestApp) -> Value {
+async fn setup_device(t: &Env) -> Value {
     let res = call(t, "/api/setup", &[("ID", MAC), ("Model", "og"), ("FW-Version", "1.2.3")]).await;
     assert_status(&res, StatusCode::OK);
     body_json(res).await
@@ -26,7 +28,7 @@ async fn setup_device(t: &TestApp) -> Value {
 
 #[tokio::test]
 async fn setup_creates_then_redacts() {
-    let t = TestApp::seeded().await;
+    let t = Env::new(true).await;
     let first = setup_device(&t).await;
     let keys: Vec<&str> = first.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(keys, ["api_key", "image_url", "message", "status"]);
@@ -56,7 +58,7 @@ async fn setup_creates_then_redacts() {
 
 #[tokio::test]
 async fn setup_rejects_bad_headers_and_unknown_model() {
-    let t = TestApp::seeded().await;
+    let t = Env::new(true).await;
     let res = call(&t, "/api/setup", &[("ID", "aa:bb"), ("FW-Version", "x")]).await;
     assert_status(&res, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(res.headers()["content-type"], "application/problem+json");
@@ -68,7 +70,7 @@ async fn setup_rejects_bad_headers_and_unknown_model() {
     assert_eq!(body["errors"]["HTTP_FW_VERSION"][0], "is in invalid format");
 
     // Unknown models map to byod_custom; an empty catalogue yields a failure problem.
-    let empty = TestApp::new().await;
+    let empty = Env::new(false).await;
     let res = call(&empty, "/api/setup", &[("ID", MAC)]).await;
     assert_status(&res, StatusCode::NOT_FOUND);
     assert_eq!(body_json(res).await["type"], "/problem_details#device_setup");
@@ -76,7 +78,7 @@ async fn setup_rejects_bad_headers_and_unknown_model() {
 
 #[tokio::test]
 async fn display_requires_known_api_key() {
-    let t = TestApp::seeded().await;
+    let t = Env::new(true).await;
     for headers in [vec![], vec![("Access-Token", "nope")], vec![("Access-Token", "k"), ("RSSI", "abc")]] {
         let res = call(&t, "/api/display", &headers).await;
         assert_status(&res, StatusCode::NOT_FOUND);
@@ -87,7 +89,7 @@ async fn display_requires_known_api_key() {
     }
 }
 
-async fn api_key(t: &TestApp) -> (String, i64) {
+async fn api_key(t: &Env) -> (String, i64) {
     let key = setup_device(t).await["api_key"].as_str().unwrap().to_owned();
     let d = Device::find_by(t.pool(), &attrs(json!({ "mac_address": MAC }))).await.unwrap().unwrap();
     (key, d.id)
@@ -95,7 +97,7 @@ async fn api_key(t: &TestApp) -> (String, i64) {
 
 #[tokio::test]
 async fn display_syncs_device_and_shapes_response() {
-    let t = TestApp::seeded().await;
+    let t = Env::new(true).await;
     let (key, id) = api_key(&t).await;
     let res = call(
         &t,
@@ -130,7 +132,7 @@ async fn display_syncs_device_and_shapes_response() {
     assert!(d.screen_id.is_some());
 }
 
-async fn two_screen_playlist(t: &TestApp, device_id: i64) -> (i64, i64) {
+async fn two_screen_playlist(t: &Env, device_id: i64) -> (i64, i64) {
     let d = Device::find(t.pool(), device_id).await.unwrap().unwrap();
     let mut ids = Vec::new();
     for n in ["a", "b", "c"] {
@@ -142,13 +144,13 @@ async fn two_screen_playlist(t: &TestApp, device_id: i64) -> (i64, i64) {
     (ids[0], ids[2])
 }
 
-async fn current_screen(t: &TestApp, id: i64) -> i64 {
+async fn current_screen(t: &Env, id: i64) -> i64 {
     Device::find(t.pool(), id).await.unwrap().unwrap().screen_id.unwrap()
 }
 
 #[tokio::test]
 async fn display_forward_wraps_and_commands() {
-    let t = TestApp::seeded().await;
+    let t = Env::new(true).await;
     let (key, id) = api_key(&t).await;
     let (first, last) = two_screen_playlist(&t, id).await;
     let hit = |extra: &'static [(&'static str, &'static str)]| {
@@ -209,7 +211,7 @@ async fn display_forward_wraps_and_commands() {
 
 #[tokio::test]
 async fn display_sleep_window_and_refresh_rate() {
-    let t = TestApp::seeded().await;
+    let t = Env::new(true).await;
     let (key, id) = api_key(&t).await;
     Device::update(t.pool(), id, &attrs(json!({ "sleep_start_at": "00:00:00", "sleep_stop_at": "23:59:59" }))).await.unwrap();
     let body = body_json(call(&t, "/api/display", &[("Access-Token", &key)]).await).await;
@@ -221,7 +223,7 @@ async fn display_sleep_window_and_refresh_rate() {
 
 #[tokio::test]
 async fn display_reports_firmware_update() {
-    let t = TestApp::seeded().await;
+    let t = Env::new(true).await;
     let (key, id) = api_key(&t).await;
     let d = Device::find(t.pool(), id).await.unwrap().unwrap();
     sqlx::query("INSERT INTO firmware (version, attachment_data) VALUES ('2.0.0', '{\"id\":\"abc.bin\",\"storage\":\"store\",\"metadata\":{}}')").execute(t.pool()).await.unwrap();
@@ -241,7 +243,7 @@ fn log_item(n: i64) -> Value {
 
 #[tokio::test]
 async fn log_stores_entries_and_validates() {
-    let t = TestApp::seeded().await;
+    let t = Env::new(true).await;
     let (key, id) = api_key(&t).await;
     let post = |key: &str, body: Value| {
         let req = Request::post("/api/log").header("content-type", "application/json").header("Access-Token", key).body(Body::from(body.to_string())).unwrap();
@@ -275,7 +277,7 @@ async fn log_stores_entries_and_validates() {
 
 #[tokio::test]
 async fn guard_blocks_blank_user_agent_and_throttles_setup() {
-    let t = TestApp::seeded().await;
+    let t = Env::new(true).await;
     // Private/loopback clients are safelisted.
     assert_status(&call(&t, "/up", &[]).await, StatusCode::OK);
     // Public client without a User-Agent is blocked.

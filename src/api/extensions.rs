@@ -161,8 +161,8 @@ pub async fn update(_: ApiUser, State(state): State<AppState>, Path(raw): Path<S
     ExtensionModel::update_all(&mut tx, eid, &models).await.map_err(map)?;
     ExtensionDevice::update_all(&mut tx, eid, &devices).await.map_err(map)?;
     tx.commit().await.map_err(map)?;
-    let old = (before.name != e.name).then(|| before.schedule_name());
-    scheduler::sync_extension(&state.db, &e, old.as_deref()).await?;
+    let old = (before.name != e.name).then_some(before.name.as_str());
+    scheduler::sync_extension(&state.db, &e, old).await?;
     Ok(data(view(&state, &e).await?))
 }
 

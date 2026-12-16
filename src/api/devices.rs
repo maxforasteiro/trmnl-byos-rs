@@ -17,7 +17,7 @@ use super::{
 use crate::{
     auth::ApiUser,
     error::{AppError, AppResult, Problem},
-    jobs::kind,
+    render,
     models::{Attrs, attrs, device::Device, model::Model, playlist::Playlist, screen::Screen},
     state::AppState,
 };
@@ -167,18 +167,11 @@ pub async fn delete(_: ApiUser, State(state): State<AppState>, Path(raw): Path<S
     let did = id(&raw)?;
     let d = Device::find(&state.db, did).await?.ok_or_else(AppError::not_found)?;
     let out = view(&state, &d).await?;
-    let mut images = Vec::new();
-    let mut tx = state.db.begin().await?;
     for kind_ in ["error", "welcome"] {
-        for s in Screen::where_(&mut *tx, &attrs(json!({ "device_id": did, "kind": kind_ }))).await? {
-            Screen::delete(&mut *tx, s.id).await?;
-            images.extend(s.image_id().map(str::to_owned));
+        for s in Screen::where_(&state.db, &attrs(json!({ "device_id": did, "kind": kind_ }))).await? {
+            render::delete_screen(&state, s.id).await?;
         }
     }
-    Device::delete(&mut *tx, did).await?;
-    tx.commit().await?;
-    for image in images {
-        state.jobs.enqueue(kind::STORE_DELETE, json!([image])).await?;
-    }
+    Device::delete(&state.db, did).await?;
     Ok(data(out))
 }

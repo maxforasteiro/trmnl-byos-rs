@@ -15,9 +15,10 @@ use super::{
     validate::{self, F, SEMVER, Ty, f},
 };
 use crate::{
-    auth::{ApiUser, random_token},
+    auth::ApiUser,
     error::{AppError, AppResult, Problem},
     jobs::kind,
+    render,
     models::{attrs, firmware::Firmware, Attrs},
     state::AppState,
 };
@@ -86,12 +87,7 @@ async fn download(state: &AppState, uri: &str, version: &str) -> AppResult<Value
         .build()
         .map_err(AppError::internal)?;
     let bytes = client.get(uri).send().await.and_then(|r| r.error_for_status()).map_err(|_| bad())?.bytes().await.map_err(|_| bad())?;
-    let file_id = format!("{}.bin", random_token(16));
-    let dir = cfg.public_root.join("uploads");
-    tokio::fs::create_dir_all(&dir).await.map_err(AppError::internal)?;
-    let tmp = dir.join(format!("{file_id}.tmp"));
-    tokio::fs::write(&tmp, &bytes).await.map_err(AppError::internal)?;
-    tokio::fs::rename(&tmp, dir.join(&file_id)).await.map_err(AppError::internal)?;
+    let file_id = render::storage::put(&cfg.public_root, &bytes, "bin").map_err(AppError::internal)?;
     Ok(json!({
         "id": file_id, "storage": "store",
         "metadata": { "filename": format!("{version}.bin"), "size": bytes.len(), "mime_type": "application/octet-stream" },
