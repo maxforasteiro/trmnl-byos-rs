@@ -24,11 +24,17 @@ async fn designs_flow() {
     let existing: Option<i64> = sqlx::query_scalar("SELECT id FROM screen WHERE template_id = ?").bind(id).fetch_optional(&b.state.db).await.unwrap();
     let sid = match existing {
         Some(s) => s,
-        None => sqlx::query_scalar("INSERT INTO screen (model_id, label, name, template_id) VALUES (?, 'S', 'dash', ?) RETURNING id").bind(mid.parse::<i64>().unwrap()).bind(id).fetch_one(&b.state.db).await.unwrap(),
+        None => sqlx::query_scalar("INSERT INTO screen (model_id, label, name, template_id) VALUES (?, 'S', 'dash', ?) RETURNING id")
+            .bind(mid.parse::<i64>().unwrap())
+            .bind(id)
+            .fetch_one(&b.state.db)
+            .await
+            .unwrap(),
     };
     let r = b.get(&format!("/designs/{id}/edit")).await;
     assert!(r.contains(&format!("hx-sse:connect=\"/preview/{sid}\"")) && r.contains("id=\"form\"") && r.contains(r#"name="screen_id""#));
-    let r = b.put(&format!("/designs/{id}"), &[("design[label]", "Dash 2"), ("design[name]", "dash"), ("design[mode]", "dither"), ("design[content]", "<p>y</p>"), ("screen_id", &sid.to_string())]).await;
+    let r =
+        b.put(&format!("/designs/{id}"), &[("design[label]", "Dash 2"), ("design[name]", "dash"), ("design[mode]", "dither"), ("design[content]", "<p>y</p>"), ("screen_id", &sid.to_string())]).await;
     assert!(r.contains("Dash 2"));
     let jobs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM job WHERE kind = 'screen_upsert'").fetch_one(&b.state.db).await.unwrap();
     assert_eq!(jobs, 1);

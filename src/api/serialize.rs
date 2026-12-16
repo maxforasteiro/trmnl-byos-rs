@@ -5,10 +5,7 @@ use serde_json::{Value, json};
 use sqlx::SqliteConnection;
 
 use super::upload_path;
-use crate::models::{
-    device::Device, extension::Extension, extension_exchange::ExtensionExchange, firmware::Firmware, model::Model, playlist::Playlist,
-    playlist_item::PlaylistItem, screen::Screen,
-};
+use crate::models::{device::Device, extension::Extension, extension_exchange::ExtensionExchange, firmware::Firmware, model::Model, playlist::Playlist, playlist_item::PlaylistItem, screen::Screen};
 
 /// `%Y-%m-%dT%H:%M:%S%:z` in the server's local zone.
 pub fn ts(t: NaiveDateTime) -> String {

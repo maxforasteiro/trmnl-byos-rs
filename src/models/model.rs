@@ -33,8 +33,23 @@ pub struct Model {
 impl Table for Model {
     const TABLE: &'static str = "model";
     const COLUMNS: &'static [&'static str] = &[
-        "name", "label", "description", "width", "height", "mime_type", "colors", "bit_depth", "rotation", "offset_x", "offset_y", "kind",
-        "scale_factor", "css", "default_palette_id", "created_at", "updated_at",
+        "name",
+        "label",
+        "description",
+        "width",
+        "height",
+        "mime_type",
+        "colors",
+        "bit_depth",
+        "rotation",
+        "offset_x",
+        "offset_y",
+        "kind",
+        "scale_factor",
+        "css",
+        "default_palette_id",
+        "created_at",
+        "updated_at",
     ];
     const ORDER: &'static str = "label ASC";
 }
@@ -75,11 +90,21 @@ pub struct RemoteModel {
     pub css: Option<serde_json::Value>,
 }
 
-fn default_colors() -> i64 { 2 }
-fn default_one() -> i64 { 1 }
-fn default_scale() -> f64 { 1.0 }
-fn default_mime() -> String { "image/png".into() }
-fn default_kind() -> String { "terminus".into() }
+fn default_colors() -> i64 {
+    2
+}
+fn default_one() -> i64 {
+    1
+}
+fn default_scale() -> f64 {
+    1.0
+}
+fn default_mime() -> String {
+    "image/png".into()
+}
+fn default_kind() -> String {
+    "terminus".into()
+}
 
 impl Model {
     pub async fn find_or_create(conn: &mut SqliteConnection, name: &str, extra: &Attrs) -> sqlx::Result<Self> {
@@ -93,10 +118,7 @@ impl Model {
 
     /// Palettes linked through `model_palette`, ordered by label.
     pub async fn palettes(&self, conn: &mut SqliteConnection) -> sqlx::Result<Vec<super::palette::Palette>> {
-        sqlx::query_as("SELECT p.* FROM palette p JOIN model_palette mp ON mp.palette_id = p.id WHERE mp.model_id = ? ORDER BY p.label")
-            .bind(self.id)
-            .fetch_all(conn)
-            .await
+        sqlx::query_as("SELECT p.* FROM palette p JOIN model_palette mp ON mp.palette_id = p.id WHERE mp.model_id = ? ORDER BY p.label").bind(self.id).fetch_all(conn).await
     }
 
     pub async fn default_palette(&self, conn: &mut SqliteConnection) -> sqlx::Result<Option<super::palette::Palette>> {
@@ -114,13 +136,7 @@ impl Model {
 
     /// `["--screen-w: 1040px;", ...]` from `css.variables`.
     pub fn css_variables(&self) -> Vec<String> {
-        self.css
-            .get("variables")
-            .and_then(|v| v.as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|pair| Some(format!("{}: {};", pair.get(0)?.as_str()?, pair.get(1)?.as_str()?)))
-            .collect()
+        self.css.get("variables").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|pair| Some(format!("{}: {};", pair.get(0)?.as_str()?, pair.get(1)?.as_str()?))).collect()
     }
 
     /// Sync as Ruby `Synchronizers::Model` (palettes must be synced first), upsert key `name`:
@@ -163,11 +179,7 @@ impl Model {
                     .await?;
             }
             if let Some(d) = &m.default_palette_id {
-                sqlx::query("UPDATE model SET default_palette_id = (SELECT id FROM palette WHERE name = ?) WHERE id = ? AND default_palette_id IS NULL")
-                    .bind(d)
-                    .bind(id)
-                    .execute(&mut *conn)
-                    .await?;
+                sqlx::query("UPDATE model SET default_palette_id = (SELECT id FROM palette WHERE name = ?) WHERE id = ? AND default_palette_id IS NULL").bind(d).bind(id).execute(&mut *conn).await?;
             }
         }
         let mut qb = sqlx::QueryBuilder::new("DELETE FROM model WHERE kind IN ('byod','kindle','tidbyt','trmnl')");

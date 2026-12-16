@@ -31,18 +31,8 @@ pub struct Index<'a> {
 }
 
 pub fn index_page(i: Index) -> String {
-    let gallery = if i.cards.is_empty() {
-        format!(r#"<div class="bit-gallery">{}</div>"#, empty(i.empty))
-    } else {
-        format!(r#"<ul class="bit-gallery">{}</ul>"#, i.cards.concat())
-    };
-    format!(
-        r#"<section class="bit-page {}">{}{}{gallery}{}</section>"#,
-        i.class,
-        index_header(i.title, &i.actions),
-        i.popovers,
-        tooltips(i.tips)
-    )
+    let gallery = if i.cards.is_empty() { format!(r#"<div class="bit-gallery">{}</div>"#, empty(i.empty)) } else { format!(r#"<ul class="bit-gallery">{}</ul>"#, i.cards.concat()) };
+    format!(r#"<section class="bit-page {}">{}{}{gallery}{}</section>"#, i.class, index_header(i.title, &i.actions), i.popovers, tooltips(i.tips))
 }
 
 /// Respond with an index page, pushing `?query=` for htmx searches.

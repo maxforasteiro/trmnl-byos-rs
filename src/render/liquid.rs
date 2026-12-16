@@ -5,8 +5,8 @@ use std::fmt;
 use anyhow::{Result, anyhow};
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use liquid::partials::{EagerCompiler, InMemorySource};
-use liquid_core::{Display_filter, Expression, Filter, FilterReflection, ParseFilter, Runtime, Value, ValueView};
 use liquid_core::parser::{FilterArguments, ParameterReflection};
+use liquid_core::{Display_filter, Expression, Filter, FilterReflection, ParseFilter, Runtime, Value, ValueView};
 use rand::Rng;
 use serde_json::{Value as J, json};
 
@@ -16,17 +16,27 @@ type F = fn(&J, &[J]) -> std::result::Result<J, String>;
 struct Parse(&'static str, F);
 
 impl FilterReflection for Parse {
-    fn name(&self) -> &str { self.0 }
-    fn description(&self) -> &str { "terminus filter" }
-    fn positional_parameters(&self) -> &'static [ParameterReflection] { &[] }
-    fn keyword_parameters(&self) -> &'static [ParameterReflection] { &[] }
+    fn name(&self) -> &str {
+        self.0
+    }
+    fn description(&self) -> &str {
+        "terminus filter"
+    }
+    fn positional_parameters(&self) -> &'static [ParameterReflection] {
+        &[]
+    }
+    fn keyword_parameters(&self) -> &'static [ParameterReflection] {
+        &[]
+    }
 }
 
 impl ParseFilter for Parse {
     fn parse(&self, arguments: FilterArguments) -> liquid_core::Result<Box<dyn Filter>> {
         Ok(Box::new(Run { name: self.0, f: self.1, args: arguments.positional.collect() }))
     }
-    fn reflection(&self) -> &dyn FilterReflection { self }
+    fn reflection(&self) -> &dyn FilterReflection {
+        self
+    }
 }
 
 #[derive(Debug, Display_filter)]
@@ -38,7 +48,9 @@ struct Run {
 }
 
 impl fmt::Debug for Parse {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}", self.0) }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
 }
 
 impl Filter for Run {
@@ -180,26 +192,39 @@ const FILTERS: &[(&str, F)] = &[
     ("ordinalize", |v, a| {
         let t = parse_time(v)?;
         let d = t.day();
-        let suffix = if (11..=13).contains(&(d % 100)) { "th" } else { match d % 10 { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" } };
+        let suffix = if (11..=13).contains(&(d % 100)) {
+            "th"
+        } else {
+            match d % 10 {
+                1 => "st",
+                2 => "nd",
+                3 => "rd",
+                _ => "th",
+            }
+        };
         Ok(json!(t.format(&arg_s(a, 0, "").replace("<<ordinal_day>>", &format!("{d}{suffix}"))).to_string()))
     }),
     ("qr_code", |v, a| {
         use qrcode::{EcLevel, QrCode, render::svg};
         let size = arg(a, 0).map(int).unwrap_or(11).max(1) as u32;
-        let level = match arg_s(a, 1, "").to_lowercase().as_str() { "l" => EcLevel::L, "m" => EcLevel::M, "q" => EcLevel::Q, _ => EcLevel::H };
+        let level = match arg_s(a, 1, "").to_lowercase().as_str() {
+            "l" => EcLevel::L,
+            "m" => EcLevel::M,
+            "q" => EcLevel::Q,
+            _ => EcLevel::H,
+        };
         let code = QrCode::with_error_correction_level(s(v), level).map_err(|e| e.to_string())?;
-        let svg = code
-            .render::<svg::Color>()
-            .module_dimensions(size, size)
-            .dark_color(svg::Color("#000"))
-            .light_color(svg::Color("#fff"))
-            .build();
+        let svg = code.render::<svg::Color>().module_dimensions(size, size).dark_color(svg::Color("#000")).light_color(svg::Color("#fff")).build();
         let svg = svg.replacen("<svg ", "<svg class=\"qr-code\" shape-rendering=\"crispEdges\" ", 1);
         Ok(json!(if arg_s(a, 2, "responsive") == "responsive" { svg } else { svg.replace(" viewBox=", " data-viewbox=") }))
     }),
     ("random_number", |_, a| {
         let (min, max) = (arg(a, 0).map(int), arg(a, 1).map(int));
-        let (lo, hi) = match (min, max) { (None, _) => (0, 100), (Some(m), None) => (0, m), (Some(a), Some(b)) => (a.min(b), a.max(b)) };
+        let (lo, hi) = match (min, max) {
+            (None, _) => (0, 100),
+            (Some(m), None) => (0, m),
+            (Some(a), Some(b)) => (a.min(b), a.max(b)),
+        };
         Ok(json!(rand::rng().random_range(lo..=hi)))
     }),
     ("sample", |v, _| {
@@ -257,8 +282,14 @@ fn null_parent(ctx: &J, msg: &str) -> bool {
     let mut cur = ctx;
     for seg in v.split('.') {
         cur = match cur {
-            J::Object(m) => match m.get(seg) { Some(c) => c, None => return false },
-            J::Array(a) => match seg.parse::<usize>().ok().and_then(|i| a.get(i)) { Some(c) => c, None => return false },
+            J::Object(m) => match m.get(seg) {
+                Some(c) => c,
+                None => return false,
+            },
+            J::Array(a) => match seg.parse::<usize>().ok().and_then(|i| a.get(i)) {
+                Some(c) => c,
+                None => return false,
+            },
             _ => return false,
         };
     }
@@ -325,7 +356,9 @@ fn fill_missing(ctx: &mut J, msg: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn r(t: &str, c: J) -> String { render(t, &c).unwrap() }
+    fn r(t: &str, c: J) -> String {
+        render(t, &c).unwrap()
+    }
 
     #[test]
     fn currency_and_delimiter() {

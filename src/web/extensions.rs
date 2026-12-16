@@ -22,15 +22,7 @@ use super::{
 use crate::{
     extensions::{exchange, generate},
     jobs::{kind, scheduler},
-    models::{
-        Attrs, attrs,
-        device::Device,
-        extension::Extension,
-        extension_device::ExtensionDevice,
-        extension_exchange::ExtensionExchange,
-        extension_model::ExtensionModel,
-        model::Model,
-    },
+    models::{Attrs, attrs, device::Device, extension::Extension, extension_device::ExtensionDevice, extension_exchange::ExtensionExchange, extension_model::ExtensionModel, model::Model},
     state::AppState,
 };
 
@@ -192,17 +184,17 @@ fn fields_html(c: &FormCtx) -> String {
     );
     let mode_opts = [("Text".to_owned(), "text".to_owned()), ("Art".to_owned(), "dither".to_owned())];
     let webhook_extra = match c.ext {
-        Some(x) => format!(r#" Use <code>{}/api/extensions/{}</code> to make API PATCH requests. See the <a href="https://github.com/usetrmnl/terminus/blob/main/doc/api.adoc#extensions">Extensions API</a> for details."#, esc(c.api_uri), x.id),
+        Some(x) => format!(
+            r#" Use <code>{}/api/extensions/{}</code> to make API PATCH requests. See the <a href="https://github.com/usetrmnl/terminus/blob/main/doc/api.adoc#extensions">Extensions API</a> for details."#,
+            esc(c.api_uri),
+            x.id
+        ),
         None => String::new(),
     };
     let exchanges_block = match c.ext {
         None => "<p>💡 You'll be able to manage exchanges after this extension is created.</p>".to_owned(),
         Some(x) => {
-            let items: String = c
-                .requests
-                .iter()
-                .flat_map(|(eid, reqs)| reqs.iter().map(move |r| format!(r#"<li><a href="/extensions/{}/exchanges/{eid}/edit">{}</a></li>"#, x.id, esc(r))))
-                .collect();
+            let items: String = c.requests.iter().flat_map(|(eid, reqs)| reqs.iter().map(move |r| format!(r#"<li><a href="/extensions/{}/exchanges/{eid}/edit">{}</a></li>"#, x.id, esc(r)))).collect();
             format!(r#"<a href="/extensions/{}/exchanges" x-show="kind === 'image' || kind === 'poll'">Exchanges</a><ul>{items}</ul>"#, x.id)
         }
     };
@@ -213,15 +205,34 @@ fn fields_html(c: &FormCtx) -> String {
         input("description", "Description"),
         field(e, "mode", "extension_mode", "Mode", Some("mode"), &select("extension_mode", "extension[mode]", &mode_opts, &v("mode"), "")),
         toggle_radios("extension[kind]", "kind", &[("Image", "image"), ("Poll", "poll"), ("Static", "static"), ("Webhook", "webhook")]),
-        form_field_attrs("static_body", e, r#" x-show="kind === 'static'""#, &(label_for("extension_static_body", "Static Body", Some("static_body")) + &editor("extension_static_body", "extension[static_body]", "json", &v("static_body"), false))),
+        form_field_attrs(
+            "static_body",
+            e,
+            r#" x-show="kind === 'static'""#,
+            &(label_for("extension_static_body", "Static Body", Some("static_body")) + &editor("extension_static_body", "extension[static_body]", "json", &v("static_body"), false))
+        ),
     );
     let units: Vec<(String, String)> = ["none", "minute", "hour", "day", "week", "month"].iter().map(|u| (capitalize(u), (*u).to_owned())).collect();
     let days: Vec<String> = v("days").split(',').filter(|d| !d.is_empty()).map(str::to_owned).collect();
     let schedule = format!(
         r#"<fieldset class="column" x-data="{{unit: '{}'}}"><legend class="legend">Schedule</legend>{}{}{}<div class="bit-toggle-field" x-show="unit === 'week'"><h2 class="bit-toggle-label">Days{}</h2>{}</div>{}</fieldset>"#,
         esc(&v("unit")),
-        field(e, "start_at", "extension_start_at", "Start", Some("schedule_start"), &format!(r#"<input type="datetime-local" id="extension_start_at" name="extension[start_at]" value="{}" class="value">"#, esc(&v("start_at")))),
-        field(e, "interval", "extension_interval", "Interval", Some("schedule_interval"), &format!(r#"<input type="number" id="extension_interval" name="extension[interval]" value="{}" min="1" class="value">"#, esc(&v("interval")))),
+        field(
+            e,
+            "start_at",
+            "extension_start_at",
+            "Start",
+            Some("schedule_start"),
+            &format!(r#"<input type="datetime-local" id="extension_start_at" name="extension[start_at]" value="{}" class="value">"#, esc(&v("start_at")))
+        ),
+        field(
+            e,
+            "interval",
+            "extension_interval",
+            "Interval",
+            Some("schedule_interval"),
+            &format!(r#"<input type="number" id="extension_interval" name="extension[interval]" value="{}" min="1" class="value">"#, esc(&v("interval")))
+        ),
         field(e, "unit", "extension_unit", "Unit", Some("schedule_unit"), &select("extension_unit", "extension[unit]", &units, &v("unit"), r#"x-model="unit""#)),
         info_trigger("schedule_days", 15),
         toggle_checks("extension[days]", &DAYS, &days),
@@ -229,7 +240,11 @@ fn fields_html(c: &FormCtx) -> String {
             "last_day_of_month",
             e,
             r#" x-show="unit === 'month'""#,
-            &format!("{}{}", checkbox_switch("extension_last_day_of_month", "extension[last_day_of_month]", bool_param(f, "last_day_of_month")), label_for("extension_last_day_of_month", "Last Day Of Month", Some("last_day_of_month")))
+            &format!(
+                "{}{}",
+                checkbox_switch("extension_last_day_of_month", "extension[last_day_of_month]", bool_param(f, "last_day_of_month")),
+                label_for("extension_last_day_of_month", "Last Day Of Month", Some("last_day_of_month"))
+            )
         ),
     );
     let opts = |items: Vec<(i64, String)>, selected: &[i64]| -> String {
@@ -238,12 +253,33 @@ fn fields_html(c: &FormCtx) -> String {
     let matrix = format!(
         r#"<fieldset class="column" x-data="{{matrix: 'models'}}"><legend class="legend">Build Matrix</legend><div class="bit-toggle-field">{}<p class="help" x-show="matrix === 'models'">Select the model(s) to render to.</p><p class="help" x-show="matrix === 'devices'">Select the device(s) to render to. Use when needing device specific information for your Liquid template such as battery, WiFi, connected sensors, and so forth. <em>Takes precedence over models.</em></p></div>{}{}</fieldset>"#,
         toggle_radios("matrix", "matrix", &[("Models", "models"), ("Devices", "devices")]),
-        form_field_attrs("models", e, r#" x-show="matrix === 'models'""#, &format!(r#"{}<select name="model_ids[]" id="extension_models" multiple="multiple" class="value">{}</select>"#, label_for("extension_models", "Models", Some("models")), opts(c.models.iter().map(|m| (m.id, m.label.clone())).collect(), c.model_ids))),
-        form_field_attrs("devices", e, r#" x-show="matrix === 'devices'""#, &format!(r#"{}<select name="device_ids[]" id="extension_devices" multiple="multiple" class="value">{}</select>"#, label_for("extension_devices", "Devices", Some("devices")), opts(c.devices.iter().map(|d| (d.id, d.label.clone().unwrap_or_default())).collect(), c.device_ids))),
+        form_field_attrs(
+            "models",
+            e,
+            r#" x-show="matrix === 'models'""#,
+            &format!(
+                r#"{}<select name="model_ids[]" id="extension_models" multiple="multiple" class="value">{}</select>"#,
+                label_for("extension_models", "Models", Some("models")),
+                opts(c.models.iter().map(|m| (m.id, m.label.clone())).collect(), c.model_ids)
+            )
+        ),
+        form_field_attrs(
+            "devices",
+            e,
+            r#" x-show="matrix === 'devices'""#,
+            &format!(
+                r#"{}<select name="device_ids[]" id="extension_devices" multiple="multiple" class="value">{}</select>"#,
+                label_for("extension_devices", "Devices", Some("devices")),
+                opts(c.devices.iter().map(|d| (d.id, d.label.clone().unwrap_or_default())).collect(), c.device_ids)
+            )
+        ),
     );
     let usage = include_str!("../../templates/extension_usage.html");
     let lazy = |name: &str, show: &str, path: &str, key: &str| match c.ext {
-        Some(x) => form_field_attrs(key, e, &format!(r#" x-show="input === '{show}'""#), &format!(r#"<pre hx-get="/extensions/{}/{path}" hx-trigger="load" hx-swap="outerHTML">Loading...</pre>"#, x.id)).replace("{name}", name),
+        Some(x) => {
+            form_field_attrs(key, e, &format!(r#" x-show="input === '{show}'""#), &format!(r#"<pre hx-get="/extensions/{}/{path}" hx-trigger="load" hx-swap="outerHTML">Loading...</pre>"#, x.id))
+                .replace("{name}", name)
+        }
         None => String::new(),
     };
     let input_col = format!(
@@ -291,7 +327,17 @@ async fn form_page(c: &Ctx, mode: Mode, ext: Option<&Extension>, f: &Fields, ids
     if let Some((m, d)) = ids {
         (mids, dids) = (m, d);
     }
-    let fc = FormCtx { errors, f, ext: if matches!(mode, Mode::Edit) { ext } else { None }, models: &models, devices: &devices, model_ids: &mids, device_ids: &dids, requests: &requests, api_uri: c.state.config.api_uri.as_deref().unwrap_or_default() };
+    let fc = FormCtx {
+        errors,
+        f,
+        ext: if matches!(mode, Mode::Edit) { ext } else { None },
+        models: &models,
+        devices: &devices,
+        model_ids: &mids,
+        device_ids: &dids,
+        requests: &requests,
+        api_uri: c.state.config.api_uri.as_deref().unwrap_or_default(),
+    };
     let fields = fields_html(&fc);
     let inner = match mode {
         Mode::Edit => {
@@ -303,7 +349,9 @@ async fn form_page(c: &Ctx, mode: Mode, ext: Option<&Extension>, f: &Fields, ids
                 r#"<div class="bit-frame"><iframe title="Preview" src="/extensions/{}/preview?model_id={mid}&amp;device_id={dev}" sandbox="allow-scripts" allow="{ALLOW}" referrerpolicy="no-referrer" loading="lazy" width="{w}" height="{h}"></iframe></div>"#,
                 x.id
             );
-            let preview_pop = format!(r#"<dialog id="popover-preview" class="bit-popover-content" popover="auto"><button type="button" class="close" popovertarget="popover-preview" popovertargetaction="hide" aria-label="Close dialog"><span aria-hidden="true">&times;</span><span class="screen_reader">Close</span></button>{iframe}</dialog>"#);
+            let preview_pop = format!(
+                r#"<dialog id="popover-preview" class="bit-popover-content" popover="auto"><button type="button" class="close" popovertarget="popover-preview" popovertargetaction="hide" aria-label="Close dialog"><span aria-hidden="true">&times;</span><span class="screen_reader">Close</span></button>{iframe}</dialog>"#
+            );
             let build = build_button(c, x.id);
             format!(
                 r#"<div class="extensions bit-card"><h1 class="label">Edit Extension</h1><div class="bit-actions">{trigger}{build}</div>{preview_pop}<form action="/extensions/{eid}" method="post" class="bit-form extension">{hidden}{fields}<div class="form-actions">{save}{cancel}</div></form></div>"#,
@@ -314,8 +362,18 @@ async fn form_page(c: &Ctx, mode: Mode, ext: Option<&Extension>, f: &Fields, ids
                 cancel = cancel_link("/extensions"),
             )
         }
-        Mode::New => format!(r#"<div class="extensions"><form action="/extensions" method="post" class="bit-card bit-form extension"><h1 class="label">New Extension</h1>{}{fields}<div class="form-actions">{}{}</div></form></div>"#, c.csrf_field(), save_button("post", "/extensions"), cancel_link("/extensions")),
-        Mode::Clone(i) => format!(r#"<div class="extensions"><form action="/extensions/{i}/clone" method="post" class="bit-card bit-form extension"><h1 class="label">Clone Extension</h1>{}{fields}<div class="form-actions">{}{}</div></form></div>"#, c.csrf_field(), plain_save(), cancel_link("/extensions")),
+        Mode::New => format!(
+            r#"<div class="extensions"><form action="/extensions" method="post" class="bit-card bit-form extension"><h1 class="label">New Extension</h1>{}{fields}<div class="form-actions">{}{}</div></form></div>"#,
+            c.csrf_field(),
+            save_button("post", "/extensions"),
+            cancel_link("/extensions")
+        ),
+        Mode::Clone(i) => format!(
+            r#"<div class="extensions"><form action="/extensions/{i}/clone" method="post" class="bit-card bit-form extension"><h1 class="label">Clone Extension</h1>{}{fields}<div class="form-actions">{}{}</div></form></div>"#,
+            c.csrf_field(),
+            plain_save(),
+            cancel_link("/extensions")
+        ),
     };
     let crumbs: Vec<(String, Option<String>)> = match (mode, ext) {
         (Mode::Edit, Some(x)) => vec![("Extensions".into(), Some("/extensions".into())), (x.label.clone(), None), ("Edit".into(), None)],
@@ -579,10 +637,7 @@ async fn export(w: Web, Path(id_s): Path<String>) -> R {
         ("days", json!(x.days.0)),
         ("last_day_of_month", json!(x.last_day_of_month)),
         ("start_at", json!(x.start_at.format("%Y-%m-%d %H:%M:%S").to_string())),
-        (
-            "exchanges",
-            json!(exchanges.iter().map(|e| json!({ "headers": e.headers.0, "verb": e.verb, "template": e.template, "body": e.body.0 })).collect::<Vec<_>>()),
-        ),
+        ("exchanges", json!(exchanges.iter().map(|e| json!({ "headers": e.headers.0, "verb": e.verb, "template": e.template, "body": e.body.0 })).collect::<Vec<_>>())),
     ] {
         m.insert(k.into(), to_value(&v).map_err(anyhow::Error::from)?);
     }
@@ -669,7 +724,8 @@ async fn sensors(w: Web, Path(eid): Path<String>) -> R {
     drop(conn);
     let mut rows = vec![];
     for d in dids {
-        let found: Vec<crate::models::device_sensor::DeviceSensor> = sqlx::query_as("SELECT * FROM device_sensor WHERE device_id = ? ORDER BY created_at DESC LIMIT 20").bind(d).fetch_all(&w.state.db).await?;
+        let found: Vec<crate::models::device_sensor::DeviceSensor> =
+            sqlx::query_as("SELECT * FROM device_sensor WHERE device_id = ? ORDER BY created_at DESC LIMIT 20").bind(d).fetch_all(&w.state.db).await?;
         rows.extend(found.into_iter().map(|s| json!({ "device_id": s.device_id, "make": s.make, "model": s.model, "kind": s.kind, "value": s.value, "unit": s.unit, "source": s.source, "created_at": s.created_at.format("%Y-%m-%d %H:%M:%S UTC").to_string() })));
     }
     let body = editor("extension_sensors", "", "json", &pretty_json(&json!({ "sensors": rows })), true);

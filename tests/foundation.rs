@@ -21,15 +21,37 @@ async fn up_responds() {
 #[tokio::test]
 async fn schema_has_every_table_and_user_status_seed() {
     let t = TestApp::new().await;
-    let tables: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite_%'")
-        .fetch_all(t.pool())
-        .await
-        .unwrap();
+    let tables: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite_%'").fetch_all(t.pool()).await.unwrap();
     for name in [
-        "account", "device", "device_log", "device_sensor", "extension", "extension_device", "extension_exchange", "extension_model", "firmware",
-        "firmware_model", "job", "membership", "model", "model_palette", "palette", "playlist", "playlist_item", "schedule", "screen",
-        "screen_template", "user", "user_active_session_key", "user_authentication_audit_log", "user_jwt_refresh_key", "user_password_hash",
-        "user_recovery_code", "user_remember_key", "user_status",
+        "account",
+        "device",
+        "device_log",
+        "device_sensor",
+        "extension",
+        "extension_device",
+        "extension_exchange",
+        "extension_model",
+        "firmware",
+        "firmware_model",
+        "job",
+        "membership",
+        "model",
+        "model_palette",
+        "palette",
+        "playlist",
+        "playlist_item",
+        "schedule",
+        "screen",
+        "screen_template",
+        "user",
+        "user_active_session_key",
+        "user_authentication_audit_log",
+        "user_jwt_refresh_key",
+        "user_password_hash",
+        "user_recovery_code",
+        "user_remember_key",
+        "user_status",
     ] {
         assert!(tables.iter().any(|t| t == name), "missing table {name}");
     }

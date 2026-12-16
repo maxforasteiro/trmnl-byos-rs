@@ -59,9 +59,7 @@ pub async fn login(State(state): State<AppState>, guard: Option<Extension<Guard>
     {
         return (StatusCode::SERVICE_UNAVAILABLE, "Server Error").into_response();
     }
-    let bad = |field: &str, msg: &str| {
-        err(StatusCode::UNAUTHORIZED, json!({ "error": "There was an error logging in", "field-error": [field, msg] }))
-    };
+    let bad = |field: &str, msg: &str| err(StatusCode::UNAUTHORIZED, json!({ "error": "There was an error logging in", "field-error": [field, msg] }));
     let mut conn = match state.db.acquire().await {
         Ok(c) => c,
         Err(_) => return err(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "Server Error" })),

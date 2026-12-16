@@ -50,10 +50,7 @@ async fn index(w: Web) -> R {
         ("Screens", "screen", "/screens"),
         ("Users", "\"user\"", "/users"),
     ] {
-        counts.push_str(&format!(
-            r#"<fieldset class="box"><legend class="label bit-text-center">{label}</legend><p class="number"><a href="{path}">{}</a></p></fieldset>"#,
-            count(pool, table).await
-        ));
+        counts.push_str(&format!(r#"<fieldset class="box"><legend class="label bit-text-center">{label}</legend><p class="number"><a href="{path}">{}</a></p></fieldset>"#, count(pool, table).await));
     }
     let body = format!(
         r#"<section class="page-dashboard"><header class="bit-header"><h1 class="label">Dashboard</h1></header><div class="column"><div class="widgets"><fieldset class="box"><legend class="label">IP Addresses{}</legend><ul class="list">{ips}</ul></fieldset><fieldset class="box"><legend class="label">Firmware{}</legend><ul class="list">{fw}</ul></fieldset></div><div class="widgets"><fieldset class="box"><legend class="label">Tools{}</legend><ul class="list"><li><a href="https://trmnl.com/wifi-troubleshoot">WiFi Troubleshoot</a>: Diagnose common network issues.</li></ul></fieldset></div><div class="widgets">{counts}</div></div>{}{}{}{}</section>"#,

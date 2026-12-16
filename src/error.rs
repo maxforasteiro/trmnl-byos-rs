@@ -102,18 +102,14 @@ impl AppError {
             };
         };
         let msg = db.message().to_owned();
-        let value_of = |key: &str| {
-            payload.and_then(|p| p.get(key)).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned)).unwrap_or_default()
-        };
+        let value_of = |key: &str| payload.and_then(|p| p.get(key)).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned)).unwrap_or_default();
         if db.is_unique_violation() {
             let key = msg.rsplit_once(": ").map(|(_, c)| c).and_then(|c| c.split(',').next()).and_then(|c| c.trim().rsplit('.').next()).unwrap_or("value").to_owned();
             let detail = format!("{} must be unique. Please use a value other than \"{}\".", capitalize(&key), value_of(&key));
             return Self::new(Problem::new(StatusCode::CONFLICT).typed("duplicate_value").detail(detail));
         }
         if db.is_foreign_key_violation() {
-            let key = payload
-                .and_then(|p| p.iter().find(|(k, v)| k.ends_with("_id") && !v.is_null()).map(|(k, _)| k.clone()))
-                .unwrap_or_else(|| "foreign key".into());
+            let key = payload.and_then(|p| p.iter().find(|(k, v)| k.ends_with("_id") && !v.is_null()).map(|(k, _)| k.clone())).unwrap_or_else(|| "foreign key".into());
             let detail = format!("Invalid `{key}` value: {}. Does not exist.", value_of(&key));
             return Self::new(Problem::new(StatusCode::UNPROCESSABLE_ENTITY).typed("invalid_foreign_key").detail(detail));
         }

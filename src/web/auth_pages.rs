@@ -17,7 +17,11 @@ use super::{
 };
 use crate::{
     auth,
-    models::{attrs, user::{User, valid_email}, user_auth, user_status},
+    models::{
+        attrs,
+        user::{User, valid_email},
+        user_auth, user_status,
+    },
     state::AppState,
 };
 
@@ -119,7 +123,10 @@ async fn login(o: Open, p: Params) -> R {
 }
 
 async fn logout_form(o: Open) -> R {
-    let body = format!(r#"<form method="post" class="rodauth" role="form" id="logout-form"><h1 class="label">Logout</h1>{}<input type="submit" class="btn btn-warning" value="Logout"></form>"#, o.csrf_field());
+    let body = format!(
+        r#"<form method="post" class="rodauth" role="form" id="logout-form"><h1 class="label">Logout</h1>{}<input type="submit" class="btn btn-warning" value="Logout"></form>"#,
+        o.csrf_field()
+    );
     Ok(o.0.auth_page(StatusCode::OK, "Logout", &body))
 }
 
@@ -200,7 +207,10 @@ async fn register(o: Open, p: Params) -> R {
 // ---- /me/* (reachable by URL only) ----
 
 fn me_form(c: Ctx, title: &str, id: &str, fields: &str, submit: &str) -> axum::response::Response {
-    let body = format!(r#"<form method="post" class="rodauth" role="form" id="{id}"><h1 class="label">{title}</h1>{}{fields}<input type="submit" class="btn btn-primary" value="{submit}"></form>"#, c.csrf_field());
+    let body = format!(
+        r#"<form method="post" class="rodauth" role="form" id="{id}"><h1 class="label">{title}</h1>{}{fields}<input type="submit" class="btn btn-primary" value="{submit}"></form>"#,
+        c.csrf_field()
+    );
     c.auth_page(StatusCode::OK, title, &body)
 }
 
@@ -209,8 +219,7 @@ async fn change_login_form(w: Web) -> R {
 }
 
 fn login_fields(login: &str, login_err: Option<&str>, pw_err: Option<&str>) -> String {
-    field("Email", "login", "login", "email", login, "email", login_err, r#" maxlength="255""#)
-        + &field("Password", "password", "password", "password", "", "current-password", pw_err, "")
+    field("Email", "login", "login", "email", login, "email", login_err, r#" maxlength="255""#) + &field("Password", "password", "password", "password", "", "current-password", pw_err, "")
 }
 
 async fn change_login(w: Web, p: Params) -> R {

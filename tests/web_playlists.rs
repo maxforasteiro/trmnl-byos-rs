@@ -47,7 +47,10 @@ async fn playlists_flow() {
     assert!(r.contains(r#"data-direction="forward""#) && r.contains("BracketRight"));
 
     // mirror
-    let did: i64 = sqlx::query_scalar("INSERT INTO device (label, mac_address, api_key, model_id) VALUES ('D', 'AA:BB:CC:DD:EE:01', 'k', (SELECT id FROM model LIMIT 1)) RETURNING id").fetch_one(&b.state.db).await.unwrap();
+    let did: i64 = sqlx::query_scalar("INSERT INTO device (label, mac_address, api_key, model_id) VALUES ('D', 'AA:BB:CC:DD:EE:01', 'k', (SELECT id FROM model LIMIT 1)) RETURNING id")
+        .fetch_one(&b.state.db)
+        .await
+        .unwrap();
     assert!(b.get(&format!("/playlists/{pid}/mirror/edit")).await.contains("mirror[device_ids][]"));
     let r = b.htmx_put(&format!("/playlists/{pid}/mirror"), &[("mirror[device_ids][]", &did.to_string())]).await;
     assert_eq!(r.headers.get("hx-push-url").unwrap(), &format!("/playlists/{pid}"));

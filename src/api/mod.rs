@@ -47,10 +47,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/extensions", get(extensions::index).post(extensions::create))
         .route("/api/extensions/{id}", get(extensions::show).patch(extensions::update).delete(extensions::delete))
         .route("/api/extensions/{extension_id}/exchanges", get(extensions::exchanges_index).post(extensions::exchanges_create))
-        .route(
-            "/api/extensions/{extension_id}/exchanges/{id}",
-            get(extensions::exchanges_show).patch(extensions::exchanges_update).delete(extensions::exchanges_delete),
-        )
+        .route("/api/extensions/{extension_id}/exchanges/{id}", get(extensions::exchanges_show).patch(extensions::exchanges_update).delete(extensions::exchanges_delete))
 }
 
 /// `{"data": ...}` success wrapper.

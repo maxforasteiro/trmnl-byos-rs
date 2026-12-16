@@ -1,11 +1,11 @@
 mod api_support;
 mod common;
 
+use api_support::Env;
 use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use api_support::Env;
 use common::*;
 use serde_json::{Value, json};
 use trmnl_byos::models::{attrs, device::Device, device_log::DeviceLog, playlist::Playlist, screen::Screen};
@@ -99,20 +99,26 @@ async fn api_key(t: &Env) -> (String, i64) {
 async fn display_syncs_device_and_shapes_response() {
     let t = Env::new(true).await;
     let (key, id) = api_key(&t).await;
-    let res = call(
-        &t,
-        "/api/display",
-        &[("Access-Token", &key), ("Percent-Charged", "88.5"), ("RSSI", "-60"), ("USB-Connected", "true"), ("FW-Version", "1.2.4"), ("Update-Source", "timer")],
-    )
-    .await;
+    let res = call(&t, "/api/display", &[("Access-Token", &key), ("Percent-Charged", "88.5"), ("RSSI", "-60"), ("USB-Connected", "true"), ("FW-Version", "1.2.4"), ("Update-Source", "timer")]).await;
     assert_status(&res, StatusCode::OK);
     let body = body_json(res).await;
     let keys: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(
         keys,
         [
-            "filename", "image_url", "image_url_timeout", "refresh_rate", "firmware_version", "firmware_url", "update_firmware", "reset_firmware",
-            "maximum_compatibility", "temperature_profile", "touchbar_mode", "action", "playlist_image_names"
+            "filename",
+            "image_url",
+            "image_url_timeout",
+            "refresh_rate",
+            "firmware_version",
+            "firmware_url",
+            "update_firmware",
+            "reset_firmware",
+            "maximum_compatibility",
+            "temperature_profile",
+            "touchbar_mode",
+            "action",
+            "playlist_image_names"
         ]
     );
     assert_eq!(body["refresh_rate"], 900);

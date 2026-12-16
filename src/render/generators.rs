@@ -31,10 +31,7 @@ pub fn interrupt_html(kind: &str, device: &Device, message: Option<&str>) -> Opt
     let main = match kind {
         "error" => format!(r#"<main class="light"><h1>{l}</h1>{}</main>"#, msg()),
         "guest" => format!(r#"<main class="light"><h1>{l}</h1></main>"#),
-        "refresh" => format!(
-            r#"<main class="light"><h1>{l}</h1><p class="message">{}</p></main>"#,
-            escape(message.unwrap_or("Your screen is being updated and will be displayed shortly..."))
-        ),
+        "refresh" => format!(r#"<main class="light"><h1>{l}</h1><p class="message">{}</p></main>"#, escape(message.unwrap_or("Your screen is being updated and will be displayed shortly..."))),
         "sleep" => r#"<main class="dark"><p class="hero">🌌</p></main>"#.to_owned(),
         "welcome" => format!(r#"<main class="light"><h1>{l}</h1>{}</main>"#, row("ID", &device.id.to_string())),
         "identify" => format!(

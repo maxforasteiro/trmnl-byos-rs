@@ -250,7 +250,8 @@ async fn form_body(c: &Ctx, d: Option<&Device>, f: &Fields, errors: &Errors) -> 
         let id = format!("device_{key}");
         field(errors, key, &id, label, Some(key), &secret_input(&id, &format!("device[{key}]"), val(f, key, "")))
     };
-    let command_opts: Vec<(String, String)> = std::iter::once(("Next Screen".to_owned(), "screen_forward".to_owned())).chain(COMMANDS.iter().map(|(l, v)| ((*l).to_owned(), (*v).to_owned()))).collect();
+    let command_opts: Vec<(String, String)> =
+        std::iter::once(("Next Screen".to_owned(), "screen_forward".to_owned())).chain(COMMANDS.iter().map(|(l, v)| ((*l).to_owned(), (*v).to_owned()))).collect();
     let sel = |key: &str, label: &str, opts: &[(&str, &str)]| {
         let id = format!("device_{key}");
         let o: Vec<(String, String)> = opts.iter().map(|(l, v)| ((*l).to_owned(), (*v).to_owned())).collect();
@@ -259,15 +260,37 @@ async fn form_body(c: &Ctx, d: Option<&Device>, f: &Fields, errors: &Errors) -> 
     let fieldset = format!(
         r#"<fieldset class="column">{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}</fieldset>"#,
         field(errors, "label", "device_label", "Label", None, &text_input("device_label", "device[label]", val(f, "label", ""), r#"autocomplete="off""#)),
-        field(errors, "model_id", "device_model_id", "Model", Some("model"), &id_select("device_model_id", "device[model_id]", models.iter().map(|m| (m.id, m.label.clone())).collect(), &model_default)),
-        field(errors, "playlist_id", "device_playlist_id", "Playlist", Some("playlist"), &id_select("device_playlist_id", "device[playlist_id]", playlists.iter().map(|p| (p.id, p.label.clone())).collect(), val(f, "playlist_id", ""))),
+        field(
+            errors,
+            "model_id",
+            "device_model_id",
+            "Model",
+            Some("model"),
+            &id_select("device_model_id", "device[model_id]", models.iter().map(|m| (m.id, m.label.clone())).collect(), &model_default)
+        ),
+        field(
+            errors,
+            "playlist_id",
+            "device_playlist_id",
+            "Playlist",
+            Some("playlist"),
+            &id_select("device_playlist_id", "device[playlist_id]", playlists.iter().map(|p| (p.id, p.label.clone())).collect(), val(f, "playlist_id", ""))
+        ),
         secret("mac_address", "MAC Address"),
         secret("api_key", "API Key"),
         input_row(errors, f, "device", "refresh_rate", "Refresh Rate", "number", "", r#"min="20""#),
         input_row(errors, f, "device", "image_timeout", "Image Timeout", "number", "", r#"min="0""#),
         field_checkbox(errors, "firmware_update", "device_firmware_update", "Firmware Update", Some("firmware_update"), bool_of("firmware_update"), "device[firmware_update]"),
         field_checkbox(errors, "firmware_reset", "device_firmware_reset", "Firmware Reset", Some("firmware_reset"), bool_of("firmware_reset"), "device[firmware_reset]"),
-        field_checkbox(errors, "display_compatibility", "device_display_compatibility", "Display Compatibility", Some("display_compatibility"), bool_of("display_compatibility"), "device[display_compatibility]"),
+        field_checkbox(
+            errors,
+            "display_compatibility",
+            "device_display_compatibility",
+            "Display Compatibility",
+            Some("display_compatibility"),
+            bool_of("display_compatibility"),
+            "device[display_compatibility]"
+        ),
         sel("display_profile", "Display Profile", &[("Default", "default"), ("A", "a"), ("B", "b")]),
         field(errors, "command", "device_command", "Command", Some("command"), &select("device_command", "device[command]", &command_opts, val(f, "command", "screen_forward"), "")),
         input_row(errors, f, "device", "screen_duration", "Screen Duration", "number", "", r#"min="0""#),
@@ -280,7 +303,14 @@ async fn form_body(c: &Ctx, d: Option<&Device>, f: &Fields, errors: &Errors) -> 
             let m = models.iter().find(|m| m.id == d.model_id);
             let (w, h) = m.map(|m| (m.width, m.height)).unwrap_or((800, 480));
             let _ = (w, h);
-            format!("{}{}", match m { Some(m) => thumb(c, d, m).await?, None => String::new() }, measurements(d))
+            format!(
+                "{}{}",
+                match m {
+                    Some(m) => thumb(c, d, m).await?,
+                    None => String::new(),
+                },
+                measurements(d)
+            )
         }
         None => String::new(),
     };

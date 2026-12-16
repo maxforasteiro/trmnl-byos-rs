@@ -158,10 +158,7 @@ pub fn timestamp(s: &str) -> Option<String> {
     if let Ok(d) = DateTime::parse_from_rfc3339(s) {
         return Some(d.naive_utc().format("%Y-%m-%d %H:%M:%S").to_string());
     }
-    ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M"]
-        .iter()
-        .find_map(|f| NaiveDateTime::parse_from_str(s, f).ok())
-        .map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string())
+    ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M"].iter().find_map(|f| NaiveDateTime::parse_from_str(s, f).ok()).map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string())
 }
 
 #[cfg(test)]

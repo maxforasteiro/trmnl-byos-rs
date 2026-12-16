@@ -124,11 +124,7 @@ impl Guard {
 
 /// Like Rack::Request#ip: the right-most address that is not a private/loopback proxy.
 fn client_ip(headers: &HeaderMap, peer: Option<IpAddr>) -> IpAddr {
-    let mut chain: Vec<IpAddr> = headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .map(|v| v.split(',').filter_map(|p| p.trim().parse().ok()).collect())
-        .unwrap_or_default();
+    let mut chain: Vec<IpAddr> = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()).map(|v| v.split(',').filter_map(|p| p.trim().parse().ok()).collect()).unwrap_or_default();
     chain.extend(peer);
     chain.iter().rev().find(|ip| !private(**ip)).or(chain.last()).copied().unwrap_or(IpAddr::from([127, 0, 0, 1]))
 }

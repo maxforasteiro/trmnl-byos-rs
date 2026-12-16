@@ -15,11 +15,7 @@ use crate::{
 };
 
 pub fn router() -> Router<AppState> {
-    Router::new()
-        .route("/screens", get(index).post(create))
-        .route("/screens/new", get(new))
-        .route("/screens/{id}", get(show).put(update).delete(delete))
-        .route("/screens/{id}/edit", get(edit))
+    Router::new().route("/screens", get(index).post(create)).route("/screens/new", get(new)).route("/screens/{id}", get(show).put(update).delete(delete)).route("/screens/{id}/edit", get(edit))
 }
 
 const TIPS: &[&str] = &["Info", "New", "Search", "Clear", "View", "Edit", "Download", "Delete"];
@@ -127,7 +123,14 @@ async fn form_body(c: &Ctx, s: Option<&Screen>, f: &Fields, errors: &Errors) -> 
         r#"<fieldset class="column">{}{}{}{}</fieldset>"#,
         field(errors, "label", "screen_label", "Label", None, &text_input("screen_label", "screen[label]", val(f, "label", s.map(|s| s.label.as_str()).unwrap_or("")), r#"autocomplete="off""#)),
         field(errors, "name", "screen_name", "Name", Some("name"), &text_input("screen_name", "screen[name]", val(f, "name", s.map(|s| s.name.as_str()).unwrap_or("")), r#"autocomplete="off""#)),
-        field(errors, "model_id", "screen_model_id", "Model", Some("model"), &id_select("screen_model_id", "screen[model_id]", models.iter().map(|m| (m.id, m.label.clone())).collect(), val(f, "model_id", &model_default))),
+        field(
+            errors,
+            "model_id",
+            "screen_model_id",
+            "Model",
+            Some("model"),
+            &id_select("screen_model_id", "screen[model_id]", models.iter().map(|m| (m.id, m.label.clone())).collect(), val(f, "model_id", &model_default))
+        ),
         field(errors, "image", "screen_image", "Image", Some("image"), &format!(r#"<input type="file" id="screen_image" name="screen[image]" class="value">{current}"#)),
     );
     let thumb = match s {

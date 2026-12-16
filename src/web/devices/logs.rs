@@ -86,12 +86,8 @@ pub async fn show(w: Web, Path((device_id, log_id)): Path<(String, String)>) -> 
         + &dl_row("Source", None, &source)
         + &dl_row("Created", None, &human_at(Some(l.created_at)))
         + &dl_row("Updated", None, &human_at(Some(l.updated_at)));
-    let body = body_page(
-        "page-devices",
-        &[("Devices", Some("/devices")), (&label, Some(&format!("/devices/{}", d.id))), ("Logs", Some(&format!("/devices/{}/logs", d.id))), ("Log", None)],
-        &dl(&rows),
-        &[],
-    );
+    let body =
+        body_page("page-devices", &[("Devices", Some("/devices")), (&label, Some(&format!("/devices/{}", d.id))), ("Logs", Some(&format!("/devices/{}/logs", d.id))), ("Log", None)], &dl(&rows), &[]);
     Ok(w.0.page(&format!("{label} Log {}", l.id), body))
 }
 

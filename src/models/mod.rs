@@ -147,10 +147,7 @@ pub async fn where_<'c, T: Table, E: Executor<'c, Database = Sqlite>>(e: E, filt
 pub async fn search<'c, T: Table, E: Executor<'c, Database = Sqlite>>(e: E, key: &str, value: &str) -> sqlx::Result<Vec<T>> {
     check::<T>(key)?;
     let pattern = format!("%{}%", value.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-    sqlx::query_as(&format!("SELECT * FROM {} WHERE \"{key}\" LIKE ? ESCAPE '\\' ORDER BY {}", T::TABLE, T::ORDER_WHERE))
-        .bind(pattern)
-        .fetch_all(e)
-        .await
+    sqlx::query_as(&format!("SELECT * FROM {} WHERE \"{key}\" LIKE ? ESCAPE '\\' ORDER BY {}", T::TABLE, T::ORDER_WHERE)).bind(pattern).fetch_all(e).await
 }
 
 pub async fn create<'c, T: Table, E: Executor<'c, Database = Sqlite>>(e: E, a: &Attrs) -> sqlx::Result<T> {
@@ -265,11 +262,7 @@ pub async fn sync_links(conn: &mut sqlx::SqliteConnection, table: &str, owner_co
 /// Insert links, skipping existing ones (`create_all`).
 pub async fn create_links(conn: &mut sqlx::SqliteConnection, table: &str, owner_col: &str, other_col: &str, owner_id: i64, other_ids: &[i64]) -> sqlx::Result<()> {
     for id in other_ids {
-        sqlx::query(&format!("INSERT INTO {table} ({owner_col}, {other_col}) VALUES (?, ?) ON CONFLICT({owner_col}, {other_col}) DO NOTHING"))
-            .bind(owner_id)
-            .bind(id)
-            .execute(&mut *conn)
-            .await?;
+        sqlx::query(&format!("INSERT INTO {table} ({owner_col}, {other_col}) VALUES (?, ?) ON CONFLICT({owner_col}, {other_col}) DO NOTHING")).bind(owner_id).bind(id).execute(&mut *conn).await?;
     }
     Ok(())
 }

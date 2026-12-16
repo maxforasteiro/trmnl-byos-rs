@@ -26,11 +26,7 @@ pub fn from_csv(body: &[u8]) -> Result<Value, String> {
     let mut rows = vec![];
     for rec in rdr.records() {
         let rec = rec.map_err(|e| e.to_string())?;
-        let row: Map<String, Value> = headers
-            .iter()
-            .enumerate()
-            .map(|(i, h)| (h.to_owned(), rec.get(i).filter(|v| !v.is_empty()).map_or(Value::Null, |v| Value::String(v.to_owned()))))
-            .collect();
+        let row: Map<String, Value> = headers.iter().enumerate().map(|(i, h)| (h.to_owned(), rec.get(i).filter(|v| !v.is_empty()).map_or(Value::Null, |v| Value::String(v.to_owned())))).collect();
         rows.push(Value::Object(row));
     }
     Ok(Value::Array(rows))
@@ -151,11 +147,7 @@ fn parse_prop(line: &str) -> Option<Prop> {
 /// iCalendar date/date-time to RFC 3339 (floating and zoned times are taken as UTC).
 fn rfc3339(v: &str) -> Value {
     let v = v.trim().trim_end_matches('Z');
-    let parsed = if v.len() == 8 {
-        chrono::NaiveDate::parse_from_str(v, "%Y%m%d").ok().and_then(|d| d.and_hms_opt(0, 0, 0))
-    } else {
-        chrono::NaiveDateTime::parse_from_str(v, "%Y%m%dT%H%M%S").ok()
-    };
+    let parsed = if v.len() == 8 { chrono::NaiveDate::parse_from_str(v, "%Y%m%d").ok().and_then(|d| d.and_hms_opt(0, 0, 0)) } else { chrono::NaiveDateTime::parse_from_str(v, "%Y%m%dT%H%M%S").ok() };
     parsed.map_or(Value::Null, |d| Value::String(d.and_utc().to_rfc3339()))
 }
 

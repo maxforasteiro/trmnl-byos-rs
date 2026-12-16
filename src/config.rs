@@ -52,9 +52,7 @@ impl Config {
 
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self> {
         let s = |k: &str| get(k).filter(|v| !v.trim().is_empty());
-        let int = |k: &str, d: i64| -> Result<i64> {
-            s(k).map_or(Ok(d), |v| v.trim().parse().with_context(|| format!("{k} must be an integer")))
-        };
+        let int = |k: &str, d: i64| -> Result<i64> { s(k).map_or(Ok(d), |v| v.trim().parse().with_context(|| format!("{k} must be an integer"))) };
         let pos = |k: &str, d: u64| -> Result<u64> {
             let v = int(k, d as i64)?;
             if v <= 0 {
@@ -72,9 +70,7 @@ impl Config {
                 },
             }
         };
-        let list = |k: &str| -> Vec<String> {
-            s(k).map(|v| v.split(',').map(|i| i.trim().to_owned()).filter(|i| !i.is_empty()).collect()).unwrap_or_default()
-        };
+        let list = |k: &str| -> Vec<String> { s(k).map(|v| v.split(',').map(|i| i.trim().to_owned()).filter(|i| !i.is_empty()).collect()).unwrap_or_default() };
         let public_root = PathBuf::from(s("PUBLIC_ROOT").unwrap_or_else(|| "public".into()));
 
         let mut app_secret_generated = false;
@@ -83,7 +79,9 @@ impl Config {
             Some(_) => bail!("APP_SECRET must be at least 64 characters"),
             None => {
                 app_secret_generated = true;
-                tracing::warn!("APP_SECRET is not set: using a random per-process secret. All web sessions, remember-me cookies and API tokens become invalid on every restart. Set APP_SECRET (64+ chars) in production.");
+                tracing::warn!(
+                    "APP_SECRET is not set: using a random per-process secret. All web sessions, remember-me cookies and API tokens become invalid on every restart. Set APP_SECRET (64+ chars) in production."
+                );
                 let mut b = [0u8; 40];
                 rand::rng().fill_bytes(&mut b);
                 hex::encode(b)

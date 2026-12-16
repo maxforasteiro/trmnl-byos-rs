@@ -15,13 +15,7 @@ use crate::{
     auth::ApiUser,
     error::{AppError, AppResult},
     jobs::{kind, scheduler},
-    models::{
-        Attrs, attrs,
-        extension::Extension,
-        extension_device::ExtensionDevice,
-        extension_exchange::ExtensionExchange,
-        extension_model::ExtensionModel,
-    },
+    models::{Attrs, attrs, extension::Extension, extension_device::ExtensionDevice, extension_exchange::ExtensionExchange, extension_model::ExtensionModel},
     state::AppState,
 };
 

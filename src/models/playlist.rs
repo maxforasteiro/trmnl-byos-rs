@@ -43,10 +43,7 @@ impl Playlist {
 
     /// Screens through the items, ordered by position.
     pub async fn screens<'c, E: Executor<'c, Database = Sqlite>>(&self, e: E) -> sqlx::Result<Vec<Screen>> {
-        sqlx::query_as("SELECT s.* FROM screen s JOIN playlist_item pi ON pi.screen_id = s.id WHERE pi.playlist_id = ? ORDER BY pi.\"position\" ASC")
-            .bind(self.id)
-            .fetch_all(e)
-            .await
+        sqlx::query_as("SELECT s.* FROM screen s JOIN playlist_item pi ON pi.screen_id = s.id WHERE pi.playlist_id = ? ORDER BY pi.\"position\" ASC").bind(self.id).fetch_all(e).await
     }
 
     pub async fn current_item<'c, E: Executor<'c, Database = Sqlite>>(&self, e: E) -> sqlx::Result<Option<PlaylistItem>> {

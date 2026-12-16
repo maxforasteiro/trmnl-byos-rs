@@ -20,7 +20,12 @@ async fn setup() -> (AppState, tempfile::TempDir, Model) {
 }
 
 fn source_png(path: &std::path::Path) {
-    image::RgbaImage::from_fn(100, 60, |x, _| { let v = (x * 255 / 99) as u8; image::Rgba([v, v, v, 255]) }).save(path).unwrap();
+    image::RgbaImage::from_fn(100, 60, |x, _| {
+        let v = (x * 255 / 99) as u8;
+        image::Rgba([v, v, v, 255])
+    })
+    .save(path)
+    .unwrap();
 }
 
 #[tokio::test]

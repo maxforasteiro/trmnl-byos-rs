@@ -249,7 +249,13 @@ pub async fn delete_screen(state: &AppState, screen_id: i64) -> Result<bool> {
 /// Validate (png/bmp by magic bytes, `png|bmp` extension) an uploaded image.
 pub fn validate_upload(bytes: &[u8], filename: &str) -> Result<&'static str> {
     let ext = filename.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    let kind = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") { "png" } else if bytes.starts_with(b"BM") { "bmp" } else { bail!("Invalid file type: must be image/bmp or image/png") };
+    let kind = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "png"
+    } else if bytes.starts_with(b"BM") {
+        "bmp"
+    } else {
+        bail!("Invalid file type: must be image/bmp or image/png")
+    };
     if ext != kind {
         bail!("Invalid file extension: must be bmp or png");
     }

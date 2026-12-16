@@ -7,11 +7,7 @@ use serde::Serialize;
 use sqlx::{Executor, FromRow, Sqlite, types::Json};
 
 pub async fn set_password_hash<'c, E: Executor<'c, Database = Sqlite>>(e: E, user_id: i64, hash: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO user_password_hash (id, password_hash) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash")
-        .bind(user_id)
-        .bind(hash)
-        .execute(e)
-        .await?;
+    sqlx::query("INSERT INTO user_password_hash (id, password_hash) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash").bind(user_id).bind(hash).execute(e).await?;
     Ok(())
 }
 
@@ -58,12 +54,7 @@ pub struct AuthenticationAuditLog {
 
 impl AuthenticationAuditLog {
     pub async fn log<'c, E: Executor<'c, Database = Sqlite>>(e: E, user_id: i64, message: &str, metadata: Option<&serde_json::Value>) -> sqlx::Result<()> {
-        sqlx::query("INSERT INTO user_authentication_audit_log (user_id, message, metadata) VALUES (?, ?, ?)")
-            .bind(user_id)
-            .bind(message)
-            .bind(metadata.map(|m| m.to_string()))
-            .execute(e)
-            .await?;
+        sqlx::query("INSERT INTO user_authentication_audit_log (user_id, message, metadata) VALUES (?, ?, ?)").bind(user_id).bind(message).bind(metadata.map(|m| m.to_string())).execute(e).await?;
         Ok(())
     }
 }

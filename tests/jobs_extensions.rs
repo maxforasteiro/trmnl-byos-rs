@@ -6,13 +6,7 @@ use serde_json::{Value, json};
 use trmnl_byos::{
     extensions::{exchange, generate},
     jobs::{self, kind},
-    models::{
-        attrs,
-        device::Device,
-        extension::Extension,
-        extension_exchange::ExtensionExchange,
-        model::Model,
-    },
+    models::{attrs, device::Device, extension::Extension, extension_exchange::ExtensionExchange, model::Model},
 };
 
 async fn mk_model(t: &TestApp) -> Model {
@@ -85,9 +79,17 @@ async fn static_image_and_webhook_kinds() {
         a.extend(extra.as_object().unwrap().clone());
         a
     };
-    let s = Extension::create(t.pool(), &mk("static", "{{ source_1.x }}|{{ extension.values.city }}", json!({ "static_body": { "x": "hello" }, "fields": [{ "keyname": "city", "default": "Rome" }] }))).await.unwrap();
+    let s =
+        Extension::create(t.pool(), &mk("static", "{{ source_1.x }}|{{ extension.values.city }}", json!({ "static_body": { "x": "hello" }, "fields": [{ "keyname": "city", "default": "Rome" }] })))
+            .await
+            .unwrap();
     assert_eq!(generate::generate(&t.state, &s, generate::context(&t.state, &s, None, None).await.unwrap()).await.unwrap(), "hello|Rome");
-    let i = Extension::create(t.pool(), &mk("image", "{{ source_1.url }}|{{ extension.values.city }}", json!({ "data": { "values": { "city": "Oslo" } }, "fields": [{ "keyname": "city", "default": "Rome" }] }))).await.unwrap();
+    let i = Extension::create(
+        t.pool(),
+        &mk("image", "{{ source_1.url }}|{{ extension.values.city }}", json!({ "data": { "values": { "city": "Oslo" } }, "fields": [{ "keyname": "city", "default": "Rome" }] })),
+    )
+    .await
+    .unwrap();
     ExtensionExchange::create(t.pool(), &attrs(json!({ "extension_id": i.id, "template": "https://img.test/a.png" }))).await.unwrap();
     assert_eq!(generate::generate(&t.state, &i, generate::context(&t.state, &i, None, None).await.unwrap()).await.unwrap(), "https://img.test/a.png|Oslo");
     let w = Extension::create(t.pool(), &mk("webhook", "{{ extension.label }}", json!({}))).await.unwrap();

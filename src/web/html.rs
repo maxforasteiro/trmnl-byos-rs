@@ -180,11 +180,7 @@ pub fn screen_thumb(id: i64, label: &str, uri: &str, w: i64, h: i64) -> String {
 }
 
 pub fn empty(message: &str) -> String {
-    format!(
-        r#"<div class="bit-empty"><span class="icon"><img src="{}" width="150" height="150"></span><p class="message">{}</p></div>"#,
-        asset("icons/lotus_flower.svg"),
-        esc(message)
-    )
+    format!(r#"<div class="bit-empty"><span class="icon"><img src="{}" width="150" height="150"></span><p class="message">{}</p></div>"#, asset("icons/lotus_flower.svg"), esc(message))
 }
 
 // ---- links / actions (§3.4 Actions) ----
@@ -223,12 +219,7 @@ pub fn action_play(path: &str) -> String {
 }
 
 pub fn action_download(path: &str, name: &str) -> String {
-    format!(
-        r#"<a href="{}" class="action bit-tooltip-trigger" interestfor="tooltip-action-download" download="{}">{}</a>"#,
-        esc(path),
-        esc(name),
-        icon("download", "Download", 25, 25)
-    )
+    format!(r#"<a href="{}" class="action bit-tooltip-trigger" interestfor="tooltip-action-download" download="{}">{}</a>"#, esc(path), esc(name), icon("download", "Download", 25, 25))
 }
 
 pub fn action_mirror(path: &str) -> String {
@@ -336,11 +327,7 @@ pub fn breadcrumbs(items: &[(&str, Option<&str>)], actions: Option<&str>) -> Str
 
 /// Index page header: title, info popover trigger, actions.
 pub fn index_header(title: &str, actions: &str) -> String {
-    format!(
-        r#"<header class="bit-header"><h1 class="label">{}{}</h1><div class="bit-actions">{actions}</div></header>"#,
-        esc(title),
-        info_trigger("overview", 20)
-    )
+    format!(r#"<header class="bit-header"><h1 class="label">{}{}</h1><div class="bit-actions">{actions}</div></header>"#, esc(title), info_trigger("overview", 20))
 }
 
 /// Form-field wrapper (`scope :form_field`).
@@ -387,10 +374,7 @@ pub fn with_blank(mut opts: Vec<(String, String)>, blank: &str) -> Vec<(String, 
 }
 
 pub fn checkbox_switch(id: &str, name: &str, checked: bool) -> String {
-    format!(
-        r#"<input type="hidden" name="{name}" value="0"><input type="checkbox" id="{id}" name="{name}" value="1" class="checkbox" switch{}>"#,
-        if checked { " checked" } else { "" }
-    )
+    format!(r#"<input type="hidden" name="{name}" value="0"><input type="checkbox" id="{id}" name="{name}" value="1" class="checkbox" switch{}>"#, if checked { " checked" } else { "" })
 }
 
 pub fn visibility_button() -> &'static str {
@@ -409,7 +393,12 @@ pub fn secret_input(id: &str, name: &str, value: &str) -> String {
 pub fn toggle_radios(name: &str, model: &str, options: &[(&str, &str)]) -> String {
     let mut o = String::from(r#"<div class="bit-toggle-bar">"#);
     for (label, value) in options {
-        write!(o, r#"<label class="bit-toggle-button"><input type="radio" name="{name}" value="{value}" class="bit-toggle-input" x-model="{model}"><span class="bit-toggle-text">{}</span></label>"#, esc(label)).unwrap();
+        write!(
+            o,
+            r#"<label class="bit-toggle-button"><input type="radio" name="{name}" value="{value}" class="bit-toggle-input" x-model="{model}"><span class="bit-toggle-text">{}</span></label>"#,
+            esc(label)
+        )
+        .unwrap();
     }
     o.push_str("</div>");
     o
@@ -419,7 +408,8 @@ pub fn toggle_checks(name: &str, options: &[(&str, &str)], checked: &[String]) -
     let mut o = String::from(r#"<div class="bit-toggle-bar">"#);
     for (label, value) in options {
         let c = if checked.iter().any(|v| v == value) { " checked" } else { "" };
-        write!(o, r#"<label class="bit-toggle-button"><input type="checkbox" name="{name}[]" value="{value}" class="bit-toggle-input"{c}><span class="bit-toggle-text">{}</span></label>"#, esc(label)).unwrap();
+        write!(o, r#"<label class="bit-toggle-button"><input type="checkbox" name="{name}[]" value="{value}" class="bit-toggle-input"{c}><span class="bit-toggle-text">{}</span></label>"#, esc(label))
+            .unwrap();
     }
     o.push_str("</div>");
     o
@@ -461,10 +451,7 @@ pub fn cancel_link(path: &str) -> String {
 
 /// Cancel that returns to the show page via htmx (edit forms).
 pub fn cancel_htmx(path: &str) -> String {
-    format!(
-        r#"<a href="{p}" class="bit-button-decline" hx-get="{p}" hx-trigger="click" hx-target="closest .bit-page" hx-push-url="true">Cancel</a>"#,
-        p = esc(path)
-    )
+    format!(r#"<a href="{p}" class="bit-button-decline" hx-get="{p}" hx-trigger="click" hx-target="closest .bit-page" hx-push-url="true">Cancel</a>"#, p = esc(path))
 }
 
 /// `<title>` tag emitted at the top of htmx fragments (the full layout has its own).

@@ -36,8 +36,24 @@ pub struct Extension {
 impl Table for Extension {
     const TABLE: &'static str = "extension";
     const COLUMNS: &'static [&'static str] = &[
-        "name", "label", "logo_data", "description", "kind", "tags", "static_body", "fields", "template", "data", "interval", "unit", "days",
-        "last_day_of_month", "start_at", "mode", "created_at", "updated_at",
+        "name",
+        "label",
+        "logo_data",
+        "description",
+        "kind",
+        "tags",
+        "static_body",
+        "fields",
+        "template",
+        "data",
+        "interval",
+        "unit",
+        "days",
+        "last_day_of_month",
+        "start_at",
+        "mode",
+        "created_at",
+        "updated_at",
     ];
 }
 crud!(Extension);
@@ -68,8 +84,7 @@ impl Extension {
             "hour" => format!("{m} */{n} * * *"),
             "day" => format!("{m} {h} */{n} * *"),
             "week" => {
-                let days: Vec<String> =
-                    self.days.iter().filter_map(|d| WEEKDAYS.iter().position(|w| w.eq_ignore_ascii_case(d))).map(|i| i.to_string()).collect();
+                let days: Vec<String> = self.days.iter().filter_map(|d| WEEKDAYS.iter().position(|w| w.eq_ignore_ascii_case(d))).map(|i| i.to_string()).collect();
                 format!("{m} {h} * * {}", if days.is_empty() { "0".to_owned() } else { days.join(",") })
             }
             "month" if self.last_day_of_month => format!("{m} {h} L */{n} *"),

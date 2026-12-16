@@ -64,11 +64,16 @@ pub async fn index(w: Web, Path(eid): Path<String>) -> R {
                 Delete::new(w.csrf(), &format!("/extensions/{}/exchanges/{}", ext.id, ex.id), "exchange").target("closest tr").render(),
             ));
         }
-        format!(r#"<table id="records"><thead><tr><th scope="col">Requests</th><th scope="col">Status</th><th scope="col">Refreshed</th><th scope="col">Actions</th></tr></thead><tbody>{rows}</tbody></table>"#)
+        format!(
+            r#"<table id="records"><thead><tr><th scope="col">Requests</th><th scope="col">Status</th><th scope="col">Refreshed</th><th scope="col">Actions</th></tr></thead><tbody>{rows}</tbody></table>"#
+        )
     };
     let body = format!(
         r#"<section class="bit-page">{}{content}{}</section>"#,
-        breadcrumbs(&[("Extensions", Some("/extensions")), (&ext.label, Some(&format!("/extensions/{}/edit", ext.id))), ("Exchanges", None)], Some(&action_new(&format!("/extensions/{}/exchanges/new", ext.id)))),
+        breadcrumbs(
+            &[("Extensions", Some("/extensions")), (&ext.label, Some(&format!("/extensions/{}/edit", ext.id))), ("Exchanges", None)],
+            Some(&action_new(&format!("/extensions/{}/exchanges/new", ext.id)))
+        ),
         tooltips(&["New", "Curl", "Edit", "Delete"])
     );
     Ok(w.0.page("Extensions Exchanges", body))

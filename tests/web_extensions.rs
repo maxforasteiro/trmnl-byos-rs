@@ -1,7 +1,7 @@
 mod web_support;
 
-use axum::{Json, Router, routing::get};
 use axum::http::StatusCode;
+use axum::{Json, Router, routing::get};
 use serde_json::json;
 use web_support::*;
 
@@ -118,8 +118,17 @@ async fn extensions_flow() {
 async fn gallery() {
     let zip = trmnl_byos::web::archive::zip_files(&[("settings.yml", b"name: Remote Cat\nstrategy: polling\npolling_url: https://example.test/cat\n"), ("full.liquid", b"<p>cat</p>")]).unwrap();
     let app = Router::new()
-        .route("/recipes.json", get(|| async { Json(json!({ "data": [{ "id": 7, "name": "Cat", "screenshot_url": "https://x.test/c.png", "stats": { "installs": 3, "forks": 1 } }], "next_page_url": "x" })) }))
-        .route("/api/plugin_settings/7/archive", get(move || { let z = zip.clone(); async move { z } }));
+        .route(
+            "/recipes.json",
+            get(|| async { Json(json!({ "data": [{ "id": 7, "name": "Cat", "screenshot_url": "https://x.test/c.png", "stats": { "installs": 3, "forks": 1 } }], "next_page_url": "x" })) }),
+        )
+        .route(
+            "/api/plugin_settings/7/archive",
+            get(move || {
+                let z = zip.clone();
+                async move { z }
+            }),
+        );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });

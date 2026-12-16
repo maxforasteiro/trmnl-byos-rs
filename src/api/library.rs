@@ -15,8 +15,8 @@ use super::{
 use crate::{
     auth::ApiUser,
     error::{AppError, AppResult, Problem},
-    render,
     models::{Attrs, attrs, model::Model, playlist::Playlist, playlist_item::PlaylistItem, screen::Screen},
+    render,
     state::AppState,
 };
 
@@ -99,11 +99,8 @@ const SCREENS: &str = "/api/screens";
 
 fn screen_fields(create: bool) -> Vec<F> {
     use Ty::*;
-    let (model_id, name, label) = if create {
-        (f("model_id", Int).req(), f("name", Str).req().filled(), f("label", Str).req().filled())
-    } else {
-        (f("model_id", Int), f("name", Str).filled(), f("label", Str).filled())
-    };
+    let (model_id, name, label) =
+        if create { (f("model_id", Int).req(), f("name", Str).req().filled(), f("label", Str).req().filled()) } else { (f("model_id", Int), f("name", Str).filled(), f("label", Str).filled()) };
     let mut v = vec![model_id, name, label, f("mode", Str), f("content", Str), f("uri", Str), f("preprocessed", Bool)];
     if create {
         v.insert(0, f("playlist_id", Int));
@@ -149,9 +146,7 @@ pub async fn screens_create(_: ApiUser, State(state): State<AppState>, body: Byt
     }
     let screen = upsert(&state, &a).await?;
     if let Some(pid) = a.get("playlist_id").and_then(Value::as_i64) {
-        PlaylistItem::create_with_position(&state.db, pid, 1, &attrs(json!({ "screen_id": screen.id })))
-            .await
-            .map_err(|e| AppError::from_db(e, Some(&a)).instance(SCREENS))?;
+        PlaylistItem::create_with_position(&state.db, pid, 1, &attrs(json!({ "screen_id": screen.id }))).await.map_err(|e| AppError::from_db(e, Some(&a)).instance(SCREENS))?;
     }
     Ok(data(serialize::screen(&screen)))
 }

@@ -8,7 +8,10 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 };
 
-use crate::models::{model::{Model, RemoteModel}, palette::{Palette, RemotePalette}};
+use crate::models::{
+    model::{Model, RemoteModel},
+    palette::{Palette, RemotePalette},
+};
 
 static PALETTES: &str = include_str!("../data/palettes.json");
 static MODELS: &str = include_str!("../data/models.json");

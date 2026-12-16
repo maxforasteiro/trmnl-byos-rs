@@ -5,17 +5,11 @@ use serde_json::json;
 
 use super::upload_path;
 use crate::{
-    render,
-    state::AppState,
     error::{AppError, AppResult},
     jobs::kind,
-    models::{
-        Attrs, attrs, now,
-        device::Device,
-        playlist::Playlist,
-        playlist_item::PlaylistItem,
-        screen::Screen,
-    },
+    models::{Attrs, attrs, device::Device, now, playlist::Playlist, playlist_item::PlaylistItem, screen::Screen},
+    render,
+    state::AppState,
 };
 
 /// What `/api/display` shows: a stored screen or a faux (non-DB) one.
@@ -30,11 +24,7 @@ pub struct Shown {
 
 impl Shown {
     pub fn screen(s: &Screen) -> Self {
-        Self {
-            name_with_timestamp: s.image_name_with_timestamp(),
-            name: s.image_filename().map(str::to_owned),
-            path: s.image_id().map(upload_path),
-        }
+        Self { name_with_timestamp: s.image_name_with_timestamp(), name: s.image_filename().map(str::to_owned), path: s.image_id().map(upload_path) }
     }
 }
 
@@ -42,8 +32,20 @@ pub type Outcome = Result<Shown, String>;
 
 const BUTTONS: [&str; 2] = ["button", "EXT0"];
 const COMMANDS: [&str; 14] = [
-    "guest", "identify", "pause", "screen_backward", "screen_first", "screen_forward", "screen_last", "screen_refresh", "screen_wipe",
-    "sleep", "restart_playlist", "rewind", "send_to_me", "guest_mode",
+    "guest",
+    "identify",
+    "pause",
+    "screen_backward",
+    "screen_first",
+    "screen_forward",
+    "screen_last",
+    "screen_refresh",
+    "screen_wipe",
+    "sleep",
+    "restart_playlist",
+    "rewind",
+    "send_to_me",
+    "guest_mode",
 ];
 
 #[derive(Clone, Copy, PartialEq)]

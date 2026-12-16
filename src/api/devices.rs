@@ -17,8 +17,8 @@ use super::{
 use crate::{
     auth::ApiUser,
     error::{AppError, AppResult, Problem},
-    render,
     models::{Attrs, attrs, device::Device, model::Model, playlist::Playlist, screen::Screen},
+    render,
     state::AppState,
 };
 

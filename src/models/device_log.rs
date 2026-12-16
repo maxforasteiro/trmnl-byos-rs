@@ -35,9 +35,25 @@ pub struct DeviceLog {
 impl Table for DeviceLog {
     const TABLE: &'static str = "device_log";
     const COLUMNS: &'static [&'static str] = &[
-        "device_id", "external_id", "message", "source_path", "source_line", "retry", "wifi_signal", "wifi_status", "refresh_rate",
-        "sleep_duration", "firmware_version", "command", "wake_reason", "battery_voltage", "free_heap_size", "max_alloc_size", "level",
-        "created_at", "updated_at",
+        "device_id",
+        "external_id",
+        "message",
+        "source_path",
+        "source_line",
+        "retry",
+        "wifi_signal",
+        "wifi_status",
+        "refresh_rate",
+        "sleep_duration",
+        "firmware_version",
+        "command",
+        "wake_reason",
+        "battery_voltage",
+        "free_heap_size",
+        "max_alloc_size",
+        "level",
+        "created_at",
+        "updated_at",
     ];
     const ORDER: &'static str = "created_at DESC";
     /// `where` is DESC in Ruby; its `search` is ASC (re-sort in the caller if needed).

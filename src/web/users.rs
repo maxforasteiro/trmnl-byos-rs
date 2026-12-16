@@ -1,10 +1,6 @@
 //! Users admin (docs/spec/web.md §10). No delete route.
 
-use axum::{
-    Router,
-    extract::Path,
-    routing::get,
-};
+use axum::{Router, extract::Path, routing::get};
 use serde_json::json;
 
 use super::{
@@ -14,16 +10,17 @@ use super::{
 };
 use crate::{
     auth,
-    models::{attrs, user::{User, valid_email}, user_auth, user_status::UserStatus},
+    models::{
+        attrs,
+        user::{User, valid_email},
+        user_auth,
+        user_status::UserStatus,
+    },
     state::AppState,
 };
 
 pub fn router() -> Router<AppState> {
-    Router::new()
-        .route("/users", get(index).post(create))
-        .route("/users/new", get(new))
-        .route("/users/{id}", get(show).put(update))
-        .route("/users/{id}/edit", get(edit))
+    Router::new().route("/users", get(index).post(create)).route("/users/new", get(new)).route("/users/{id}", get(show).put(update)).route("/users/{id}/edit", get(edit))
 }
 
 const POP: &str = "users";
@@ -83,7 +80,13 @@ async fn show_body(c: &Ctx, user: &User) -> sqlx::Result<String> {
         + &dl_row("Status", Some("status"), &esc(&status_name(c, user).await?))
         + &dl_row("Created", None, &human_at(Some(user.created_at)))
         + &dl_row("Updated", None, &human_at(Some(user.updated_at)));
-    let inner = format!(r#"<div class="bit-card user"><h2 class="label">{}</h2><div class="actions">{}</div>{}</div>{}"#, esc(&name), action_edit(&format!("/users/{}/edit", user.id)), dl(&rows), all_popovers(POP));
+    let inner = format!(
+        r#"<div class="bit-card user"><h2 class="label">{}</h2><div class="actions">{}</div>{}</div>{}"#,
+        esc(&name),
+        action_edit(&format!("/users/{}/edit", user.id)),
+        dl(&rows),
+        all_popovers(POP)
+    );
     Ok(body_page("page-users", &[("Users", Some("/users")), (&name, None)], &inner, &["Edit", "Info"]))
 }
 
@@ -111,7 +114,8 @@ async fn form_body(c: &Ctx, user: Option<&User>, fields: &Fields, errors: &Error
         None => cancel_link("/users"),
     };
     let password = form_field("password", errors, &(label_for("user_password", "Password", None) + &secret_input("user_password", "user[password]", val(fields, "password", ""))));
-    let status_select = field(errors, "status_id", "user_status_id", "Status", Some("status"), &id_select("user_status_id", "user[status_id]", statuses.iter().map(|s| (s.id, s.name.clone())).collect(), &status));
+    let status_select =
+        field(errors, "status_id", "user_status_id", "Status", Some("status"), &id_select("user_status_id", "user[status_id]", statuses.iter().map(|s| (s.id, s.name.clone())).collect(), &status));
     let fieldset = format!(
         r#"<fieldset class="column">{}{}{password}{status_select}</fieldset>"#,
         field(errors, "name", "user_name", "Name", None, &text_input("user_name", "user[name]", name, r#"autocomplete="name""#)),

@@ -69,13 +69,24 @@ fn prepare(mut img: RgbaImage, mold: &Mold) -> Result<RgbaImage> {
 }
 
 fn levels_palette(levels: usize) -> Vec<[u8; 3]> {
-    (0..levels).map(|i| { let v = (i * 255 + (levels - 1) / 2) / (levels - 1); [v as u8; 3] }).collect()
+    (0..levels)
+        .map(|i| {
+            let v = (i * 255 + (levels - 1) / 2) / (levels - 1);
+            [v as u8; 3]
+        })
+        .collect()
 }
 
 fn mono(img: RgbaImage, mold: &Mold) -> Result<Indexed> {
     let bd = mold.bit_depth;
     let (w, h) = img.dimensions();
-    let gray: Vec<[f32; 3]> = img.pixels().map(|p| { let g = (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32) / 255.0; [g; 3] }).collect();
+    let gray: Vec<[f32; 3]> = img
+        .pixels()
+        .map(|p| {
+            let g = (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32) / 255.0;
+            [g; 3]
+        })
+        .collect();
     let grays = if mold.grays > 1 { mold.grays as usize } else { 1usize << bd.min(8) };
     let (levels, diffuse) = match (bd, mold.dither()) {
         (1, true) => (2, true),
@@ -124,7 +135,15 @@ fn sigmoidal(x: f32, k: f32, m: f32) -> f32 {
 fn rgb_to_hsv(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
     let max = r.max(g).max(b);
     let d = max - r.min(g).min(b);
-    let h = if d == 0.0 { 0.0 } else if max == r { ((g - b) / d).rem_euclid(6.0) } else if max == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
+    let h = if d == 0.0 {
+        0.0
+    } else if max == r {
+        ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
     (h, if max == 0.0 { 0.0 } else { d / max }, max)
 }
 
@@ -132,7 +151,14 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
     let c = v * s;
     let x = c * (1.0 - ((h % 2.0) - 1.0).abs());
     let m = v - c;
-    let (r, g, b) = match h as u32 { 0 => (c, x, 0.0), 1 => (x, c, 0.0), 2 => (0.0, c, x), 3 => (0.0, x, c), 4 => (x, 0.0, c), _ => (c, 0.0, x) };
+    let (r, g, b) = match h as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
     [r + m, g + m, b + m]
 }
 
@@ -192,7 +218,12 @@ pub fn write_png(img: &Indexed) -> Result<Vec<u8>> {
     let mut buf = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut buf, img.width, img.height);
-        enc.set_depth(match bits { 1 => png::BitDepth::One, 2 => png::BitDepth::Two, 4 => png::BitDepth::Four, _ => png::BitDepth::Eight });
+        enc.set_depth(match bits {
+            1 => png::BitDepth::One,
+            2 => png::BitDepth::Two,
+            4 => png::BitDepth::Four,
+            _ => png::BitDepth::Eight,
+        });
         enc.set_compression(png::Compression::Best);
         let gray = img.is_even_gray();
         if gray {
@@ -262,7 +293,10 @@ mod tests {
     }
 
     fn gradient() -> Vec<u8> {
-        let img = RgbaImage::from_fn(8, 4, |x, _| { let v = (x * 255 / 7) as u8; image::Rgba([v, v, v, 255]) });
+        let img = RgbaImage::from_fn(8, 4, |x, _| {
+            let v = (x * 255 / 7) as u8;
+            image::Rgba([v, v, v, 255])
+        });
         let mut b = std::io::Cursor::new(Vec::new());
         img.write_to(&mut b, image::ImageFormat::Png).unwrap();
         b.into_inner()
@@ -302,7 +336,12 @@ mod tests {
     fn color_palette_indexed_png() {
         let mut m = mold(2, "dither", 0, "image/png");
         m.color_codes = vec!["#000000".into(), "#FFFFFF".into(), "#FF0000".into()];
-        let red = { let img = RgbaImage::from_pixel(8, 4, image::Rgba([255, 0, 0, 255])); let mut b = std::io::Cursor::new(Vec::new()); img.write_to(&mut b, image::ImageFormat::Png).unwrap(); b.into_inner() };
+        let red = {
+            let img = RgbaImage::from_pixel(8, 4, image::Rgba([255, 0, 0, 255]));
+            let mut b = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut b, image::ImageFormat::Png).unwrap();
+            b.into_inner()
+        };
         let out = render_bytes(&red, &m).unwrap();
         let d = image::load_from_memory(&out).unwrap().to_rgb8();
         assert!(d.pixels().all(|p| p.0 == [255, 0, 0]));

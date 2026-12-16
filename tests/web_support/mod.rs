@@ -11,11 +11,20 @@
 
 use std::collections::HashMap;
 
-use axum::{body::Body, http::{HeaderMap, Request, StatusCode}};
+use axum::{
+    body::Body,
+    http::{HeaderMap, Request, StatusCode},
+};
 use http_body_util::BodyExt;
 use serde_json::json;
 use tower::ServiceExt;
-use trmnl_byos::{auth, models::{attrs, user::User}, config::Config, db, state::AppState};
+use trmnl_byos::{
+    auth,
+    config::Config,
+    db,
+    models::{attrs, user::User},
+    state::AppState,
+};
 
 pub struct Resp {
     pub status: StatusCode,

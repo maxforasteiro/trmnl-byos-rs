@@ -133,14 +133,8 @@ fn transform(files: &[(String, Vec<u8>)]) -> Result<(Attrs, Vec<Attrs>), String>
     }));
     let urls = y.get("polling_url").and_then(Value::as_str).unwrap_or_default().trim().replace(',', "\n");
     let exchanges = if kind == "poll" && !urls.is_empty() {
-        let headers: serde_json::Map<String, Value> = y
-            .get("polling_headers")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .split('&')
-            .filter_map(|kv| kv.split_once('='))
-            .map(|(k, v)| (k.to_owned(), Value::from(v)))
-            .collect();
+        let headers: serde_json::Map<String, Value> =
+            y.get("polling_headers").and_then(Value::as_str).unwrap_or_default().split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_owned(), Value::from(v))).collect();
         vec![attrs(json!({ "template": urls, "verb": y.get("polling_verb").and_then(Value::as_str).unwrap_or("get").to_lowercase(), "headers": headers }))]
     } else {
         vec![]

@@ -5,12 +5,7 @@ use serde_json::json;
 use super::interrupts;
 use crate::{
     error::{AppError, AppResult},
-    models::{
-        Attrs, attrs,
-        device::Device,
-        model::Model,
-        playlist::Playlist,
-    },
+    models::{Attrs, attrs, device::Device, model::Model, playlist::Playlist},
     state::AppState,
 };
 
@@ -43,12 +38,7 @@ pub async fn create(state: &AppState, given: Attrs) -> AppResult<Result<Device, 
     };
     let screen = interrupts::welcome(state, &device).await?;
     if device.playlist_id.is_none() {
-        let p = Playlist::create_with_items(
-            pool,
-            &attrs(json!({ "name": format!("device_{}", device.id), "label": device.label })),
-            &[screen.id],
-        )
-        .await?;
+        let p = Playlist::create_with_items(pool, &attrs(json!({ "name": format!("device_{}", device.id), "label": device.label })), &[screen.id]).await?;
         Device::update(pool, device.id, &attrs(json!({ "playlist_id": p.id }))).await?;
     }
     Ok(Ok(Device::find(pool, device.id).await?.ok_or_else(AppError::not_found)?))

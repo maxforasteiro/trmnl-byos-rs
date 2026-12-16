@@ -74,7 +74,8 @@ async fn index_body(c: &Ctx, query: &str) -> sqlx::Result<String> {
         cards,
         empty: "No models found.",
         tips: TIPS,
-        popovers: import_popover(c, "/models/import", "model", "Please attach a zip file to import a previously exported model into your collection.", "", "/models") + &popover("models/index", "overview"),
+        popovers: import_popover(c, "/models/import", "model", "Please attach a zip file to import a previously exported model into your collection.", "", "/models")
+            + &popover("models/index", "overview"),
     }))
 }
 
@@ -144,7 +145,18 @@ fn defaults(m: Option<&Model>) -> Fields {
             set(&mut f, "css", pretty_json(&m.css.0));
         }
         None => {
-            for (k, v) in [("mime_type", "image/png"), ("colors", "2"), ("bit_depth", "1"), ("rotation", "0"), ("offset_x", "0"), ("offset_y", "0"), ("scale_factor", "1"), ("width", "0"), ("height", "0"), ("css", "")] {
+            for (k, v) in [
+                ("mime_type", "image/png"),
+                ("colors", "2"),
+                ("bit_depth", "1"),
+                ("rotation", "0"),
+                ("offset_x", "0"),
+                ("offset_y", "0"),
+                ("scale_factor", "1"),
+                ("width", "0"),
+                ("height", "0"),
+                ("css", ""),
+            ] {
                 set(&mut f, k, v.into());
             }
         }
@@ -186,7 +198,14 @@ async fn form_body(c: &Ctx, mode: Mode, model: Option<&Model>, f: &Fields, error
     };
     let s = |key, label, kind| input_row(errors, f, "model", key, label, kind, "", r#"autocomplete="off""#);
     let n = |key, label| input_row(errors, f, "model", key, label, "number", "", r#"step="any""#);
-    let pal = field(errors, "default_palette_id", "model_default_palette_id", "Default Palette", Some("default_palette"), &id_select("model_default_palette_id", "model[default_palette_id]", palettes.iter().map(|p| (p.id, p.label.clone())).collect(), val(f, "default_palette_id", "")));
+    let pal = field(
+        errors,
+        "default_palette_id",
+        "model_default_palette_id",
+        "Default Palette",
+        Some("default_palette"),
+        &id_select("model_default_palette_id", "model[default_palette_id]", palettes.iter().map(|p| (p.id, p.label.clone())).collect(), val(f, "default_palette_id", "")),
+    );
     let css = field(errors, "css", "model_css", "CSS", Some("css"), &editor("model_css", "model[css]", "json", val(f, "css", ""), false));
     let fieldset = format!(
         r#"<fieldset class="column">{}{}{}{}{}{}{}{}{}{}{}{}{pal}{css}</fieldset>"#,

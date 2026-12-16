@@ -127,7 +127,10 @@ async fn items_index(w: Web, Path(pid): Path<String>) -> R {
 }
 
 async fn show_body(c: &Ctx, pl: &Playlist) -> sqlx::Result<String> {
-    let rows = dl_row("Name", None, &esc(&pl.name)) + &dl_row("Mode", None, &capitalize(&pl.mode)) + &dl_row("Created", None, &human_at(Some(pl.created_at))) + &dl_row("Updated", None, &human_at(Some(pl.updated_at)));
+    let rows = dl_row("Name", None, &esc(&pl.name))
+        + &dl_row("Mode", None, &capitalize(&pl.mode))
+        + &dl_row("Created", None, &human_at(Some(pl.created_at)))
+        + &dl_row("Updated", None, &human_at(Some(pl.updated_at)));
     let mut items = String::new();
     for i in pl.items(&c.state.db).await? {
         let Some(s) = Screen::find(&c.state.db, i.screen_id).await? else { continue };
@@ -181,7 +184,10 @@ async fn form_body(c: &Ctx, mode: Mode, pl: Option<&Playlist>, f: &Fields, error
         form_field("mode", errors, &toggle),
     );
     let card_class = if matches!(mode, Mode::Edit(_)) { "" } else { " bit-card playlist" };
-    let form = format!(r#"<form action="{action}" method="post" class="bit-form{card_class}">{}<h1 class="label">{title}</h1>{fieldset}<div class="form-actions">{save}{cancel}</div></form>"#, c.form_fields(method));
+    let form = format!(
+        r#"<form action="{action}" method="post" class="bit-form{card_class}">{}<h1 class="label">{title}</h1>{fieldset}<div class="form-actions">{save}{cancel}</div></form>"#,
+        c.form_fields(method)
+    );
     let inner = match mode {
         Mode::Edit(i) => format!(r#"<div class="bit-card playlist">{form}<div hx-get="/playlists/{i}/items" hx-trigger="load">Loading items...</div></div>"#),
         _ => format!(r#"<div class="playlists">{form}</div>"#),
@@ -488,7 +494,8 @@ async fn render_slideshow(c: Ctx, pl: Playlist, screen_id: Option<i64>, touch: b
     let total = screens.len() - 1;
     let cur = &screens[index];
     if touch && pl.manual() {
-        let item: Option<i64> = sqlx::query_scalar("SELECT id FROM playlist_item WHERE playlist_id = ? AND screen_id = ? ORDER BY position LIMIT 1").bind(pl.id).bind(cur.id).fetch_optional(&c.state.db).await?;
+        let item: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM playlist_item WHERE playlist_id = ? AND screen_id = ? ORDER BY position LIMIT 1").bind(pl.id).bind(cur.id).fetch_optional(&c.state.db).await?;
         if item.is_some() {
             Playlist::update_current_item(&c.state.db, pl.id, item).await?;
         }

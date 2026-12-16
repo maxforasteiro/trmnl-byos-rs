@@ -84,7 +84,8 @@ async fn index_body(c: &Ctx, query: Option<&str>) -> sqlx::Result<String> {
         );
         cards.push(card(f.id, "firmware", &inner));
     }
-    let actions = search_gallery("/firmware", query.unwrap_or("")) + &action_new("/firmware/new") + &delete_all(c.csrf(), "/bulk/firmware", "Are you sure you want to delete all firmware?", ".bit-gallery");
+    let actions =
+        search_gallery("/firmware", query.unwrap_or("")) + &action_new("/firmware/new") + &delete_all(c.csrf(), "/bulk/firmware", "Are you sure you want to delete all firmware?", ".bit-gallery");
     Ok(index_page(Index { class: "", title: "Firmware", actions, cards, empty: "No firmware found.", tips: TIPS, popovers: popover("firmware/index", "overview") }))
 }
 
@@ -128,8 +129,22 @@ async fn form_body(c: &Ctx, current: Option<&Firmware>, f: &Fields, selected: &[
         None => ("New Firmware", "/firmware".into(), None, "/firmware"),
     };
     let current_file = current.map(|fw| format!(r#" <span class="bit-pill bit-pill-active">{}</span>"#, esc(&filename(fw)))).unwrap_or_default();
-    let version = field(errors, "version", "firmware_version", "Version", Some("version"), &text_input("firmware_version", "firmware[version]", val(f, "version", current.map(|c| c.version.as_str()).unwrap_or("")), ""));
-    let attachment = field(errors, "attachment", "firmware_attachment", "Attachment", Some("attachment"), &format!(r#"{current_file}<input type="file" id="firmware_attachment" name="firmware[attachment]" class="value" accept="application/octet-stream">"#));
+    let version = field(
+        errors,
+        "version",
+        "firmware_version",
+        "Version",
+        Some("version"),
+        &text_input("firmware_version", "firmware[version]", val(f, "version", current.map(|c| c.version.as_str()).unwrap_or("")), ""),
+    );
+    let attachment = field(
+        errors,
+        "attachment",
+        "firmware_attachment",
+        "Attachment",
+        Some("attachment"),
+        &format!(r#"{current_file}<input type="file" id="firmware_attachment" name="firmware[attachment]" class="value" accept="application/octet-stream">"#),
+    );
     let opts: String = models.iter().map(|m| format!(r#"<option value="{}"{}>{}</option>"#, m.id, if selected.contains(&m.id) { " selected" } else { "" }, esc(&m.label))).collect();
     let models_field = form_field("model_ids", errors, &format!(r#"<select name="model_ids[]" id="firmware_models" multiple class="value">{opts}</select>"#));
     let form = format!(

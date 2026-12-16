@@ -24,7 +24,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     config::Config,
-    models::{now, user::User, user_auth::{ActiveSessionKey, RememberKey}},
+    models::{
+        now,
+        user::User,
+        user_auth::{ActiveSessionKey, RememberKey},
+    },
     state::AppState,
 };
 
@@ -149,8 +153,7 @@ fn parse_cookie(v: &str) -> Option<(i64, String)> {
 
 fn expired(config: &Config, created: NaiveDateTime, last_use: NaiveDateTime) -> bool {
     let now = Utc::now().naive_utc();
-    config.session_expiration_enabled
-        && ((now - created).num_seconds() > config.session_lifetime_limit || (now - last_use).num_seconds() > config.session_inactivity_limit)
+    config.session_expiration_enabled && ((now - created).num_seconds() > config.session_lifetime_limit || (now - last_use).num_seconds() > config.session_inactivity_limit)
 }
 
 /// Logged-in verified user for HTML routes.

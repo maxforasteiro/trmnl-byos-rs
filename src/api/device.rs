@@ -95,13 +95,7 @@ fn model_name(header: Option<&str>) -> &'static str {
 
 pub async fn setup(State(state): State<AppState>, headers: HeaderMap) -> AppResult<Response> {
     let h = parse_headers(&headers).map_err(|errors| {
-        AppError::new(
-            crate::error::Problem::new(StatusCode::UNPROCESSABLE_ENTITY)
-                .typed("device_setup")
-                .detail("Invalid headers.")
-                .instance("/api/setup")
-                .errors(Value::Object(errors)),
-        )
+        AppError::new(crate::error::Problem::new(StatusCode::UNPROCESSABLE_ENTITY).typed("device_setup").detail("Invalid headers.").instance("/api/setup").errors(Value::Object(errors)))
     })?;
     let name = model_name(h.get("model_name").and_then(Value::as_str));
     let model = Model::find_by(&state.db, &attrs(json!({ "name": name }))).await?;
@@ -152,10 +146,7 @@ pub async fn display(State(state): State<AppState>, headers: HeaderMap) -> AppRe
 
     // Devices::Synchronizer
     let mut sync = Attrs::new();
-    for k in [
-        "battery_charge", "battery_voltage", "charging", "firmware_profile", "firmware_version", "image_cached", "panel_revision",
-        "wake_duration", "wake_reason", "wifi_band", "wifi_signal",
-    ] {
+    for k in ["battery_charge", "battery_voltage", "charging", "firmware_profile", "firmware_version", "image_cached", "panel_revision", "wake_duration", "wake_reason", "wifi_band", "wifi_signal"] {
         if let Some(v) = h.get(k).filter(|v| !v.is_null()) {
             sync.insert(k.into(), v.clone());
         }
@@ -180,10 +171,7 @@ pub async fn display(State(state): State<AppState>, headers: HeaderMap) -> AppRe
 
     let (mut firmware_url, mut update_firmware) = (None, false);
     let mut conn = pool.acquire().await?;
-    let linked: Vec<Firmware> = sqlx::query_as("SELECT f.* FROM firmware f JOIN firmware_model fm ON fm.firmware_id = f.id WHERE fm.model_id = ?")
-        .bind(device.model_id)
-        .fetch_all(&mut *conn)
-        .await?;
+    let linked: Vec<Firmware> = sqlx::query_as("SELECT f.* FROM firmware f JOIN firmware_model fm ON fm.firmware_id = f.id WHERE fm.model_id = ?").bind(device.model_id).fetch_all(&mut *conn).await?;
     if let Some(fw) = linked.iter().max_by_key(|f| version_key(&f.version)) {
         firmware_url = fw.attachment_id().map(|id| format!("{base}{}", super::upload_path(id)));
         update_firmware = device.firmware_update && device.firmware_version.as_deref() != Some(fw.version.as_str());
@@ -241,13 +229,7 @@ pub async fn log(State(state): State<AppState>, headers: HeaderMap, body: Bytes)
 
     let body = body_value(&body);
     let invalid = |errors: Value| {
-        AppError::new(
-            crate::error::Problem::new(StatusCode::UNPROCESSABLE_ENTITY)
-                .typed("log_payload")
-                .detail("Validation failed due to invalid payload.")
-                .instance("/api/log")
-                .errors(errors),
-        )
+        AppError::new(crate::error::Problem::new(StatusCode::UNPROCESSABLE_ENTITY).typed("log_payload").detail("Validation failed due to invalid payload.").instance("/api/log").errors(errors))
     };
     let logs = match body.get("logs").and_then(Value::as_array) {
         Some(l) if !l.is_empty() => l,

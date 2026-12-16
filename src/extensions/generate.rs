@@ -47,10 +47,7 @@ pub async fn context(state: &AppState, ext: &Extension, model_id: Option<i64>, d
     };
     let mut extension = liquid_attributes(ext);
     extension.insert("css_classes".into(), model.as_ref().map_or(Value::Null, |m| json!(m.css_classes().join(" "))));
-    extension.insert(
-        "device".into(),
-        device.as_ref().map_or(json!({}), |d| json!({ "id": d.id, "battery_percentage": d.battery_percentage(), "wifi_percentage": d.wifi_percentage() })),
-    );
+    extension.insert("device".into(), device.as_ref().map_or(json!({}), |d| json!({ "id": d.id, "battery_percentage": d.battery_percentage(), "wifi_percentage": d.wifi_percentage() })));
     Ok(json!({
         "extension": extension,
         "screen_variables": model.as_ref().map_or(Value::Null, |m| json!(m.css_variables().join("\n"))),
@@ -60,8 +57,7 @@ pub async fn context(state: &AppState, ext: &Extension, model_id: Option<i64>, d
 
 async fn sensors(state: &AppState, device_id: Option<i64>) -> Result<Vec<Value>> {
     let Some(id) = device_id else { return Ok(vec![]) };
-    let rows: Vec<crate::models::device_sensor::DeviceSensor> =
-        sqlx::query_as("SELECT * FROM device_sensor WHERE device_id = ? ORDER BY created_at DESC").bind(id).fetch_all(&state.db).await?;
+    let rows: Vec<crate::models::device_sensor::DeviceSensor> = sqlx::query_as("SELECT * FROM device_sensor WHERE device_id = ? ORDER BY created_at DESC").bind(id).fetch_all(&state.db).await?;
     Ok(rows
         .into_iter()
         .map(|s| {
@@ -113,9 +109,5 @@ pub async fn upsert_screen(state: &AppState, extension_id: i64, model_id: Option
         return Ok(());
     };
     let html = build_html(state, &ext, model_id, device_id).await?;
-    port::render_html_screen(
-        state,
-        port::HtmlScreen { model_id, device_id, extension_id: Some(ext.id), name: ext.screen_name(), label: ext.screen_label(), mode: ext.mode.clone(), html },
-    )
-    .await
+    port::render_html_screen(state, port::HtmlScreen { model_id, device_id, extension_id: Some(ext.id), name: ext.screen_name(), label: ext.screen_label(), mode: ext.mode.clone(), html }).await
 }

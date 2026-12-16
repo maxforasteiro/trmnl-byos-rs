@@ -34,7 +34,11 @@ impl Client {
         for v in res.headers().get_all("set-cookie") {
             let (pair, _) = v.to_str().unwrap().split_once(';').unwrap_or((v.to_str().unwrap(), ""));
             let (k, val) = pair.split_once('=').unwrap();
-            if val.is_empty() { self.cookies.remove(k); } else { self.cookies.insert(k.into(), val.into()); }
+            if val.is_empty() {
+                self.cookies.remove(k);
+            } else {
+                self.cookies.insert(k.into(), val.into());
+            }
         }
         let status = res.status().as_u16();
         let location = res.headers().get("location").and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
@@ -123,11 +127,22 @@ async fn setup_display_log_and_admin_flow() {
             "/devices",
             &csrf,
             &[
-                ("device[label]", "Kitchen"), ("device[model_id]", &mid), ("device[playlist_id]", &pids), ("device[mac_address]", "AA:BB:CC:DD:EE:01"),
-                ("device[api_key]", "E2EKEY"), ("device[refresh_rate]", "900"), ("device[image_timeout]", "0"), ("device[firmware_update]", "1"),
-                ("device[firmware_reset]", "0"), ("device[display_compatibility]", "0"), ("device[display_profile]", "default"),
-                ("device[command]", "screen_forward"), ("device[screen_duration]", "0"), ("device[touch_bar]", "tap"),
-                ("device[sleep_start_at]", ""), ("device[sleep_stop_at]", ""),
+                ("device[label]", "Kitchen"),
+                ("device[model_id]", &mid),
+                ("device[playlist_id]", &pids),
+                ("device[mac_address]", "AA:BB:CC:DD:EE:01"),
+                ("device[api_key]", "E2EKEY"),
+                ("device[refresh_rate]", "900"),
+                ("device[image_timeout]", "0"),
+                ("device[firmware_update]", "1"),
+                ("device[firmware_reset]", "0"),
+                ("device[display_compatibility]", "0"),
+                ("device[display_profile]", "default"),
+                ("device[command]", "screen_forward"),
+                ("device[screen_duration]", "0"),
+                ("device[touch_bar]", "tap"),
+                ("device[sleep_start_at]", ""),
+                ("device[sleep_stop_at]", ""),
             ],
         )
         .await;

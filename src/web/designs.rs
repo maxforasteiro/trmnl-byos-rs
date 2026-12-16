@@ -84,7 +84,8 @@ async fn index_body(c: &Ctx, query: &str) -> sqlx::Result<String> {
         cards,
         empty: "No templates found.",
         tips: TIPS,
-        popovers: import_popover(c, "/designs/import", "design", "Please attach a zip file to import a previously exported design into your collection.", &select, "/designs") + &popover("designs/index", "overview"),
+        popovers: import_popover(c, "/designs/import", "design", "Please attach a zip file to import a previously exported design into your collection.", &select, "/designs")
+            + &popover("designs/index", "overview"),
     }))
 }
 
@@ -100,7 +101,13 @@ async fn show(w: Web, Path(id_s): Path<String>) -> R {
         + &dl_row("Mode", Some("mode"), mode_label(&d.mode))
         + &dl_row("Created", None, &human_at(Some(d.created_at)))
         + &dl_row("Updated", None, &human_at(Some(d.updated_at)));
-    let inner = format!(r#"<div class="bit-card screen"><h2 class="label">{}</h2><div class="actions">{}</div>{}</div>{}"#, esc(&d.label), action_edit(&format!("/designs/{}/edit", d.id)), dl(&rows), all_popovers("designs"));
+    let inner = format!(
+        r#"<div class="bit-card screen"><h2 class="label">{}</h2><div class="actions">{}</div>{}</div>{}"#,
+        esc(&d.label),
+        action_edit(&format!("/designs/{}/edit", d.id)),
+        dl(&rows),
+        all_popovers("designs")
+    );
     let body = body_page("", &[("Designs", Some("/designs")), (&d.label, None)], &inner, &["Edit", "Info"]);
     Ok(w.0.page(&format!("{} Design", d.label), body))
 }
@@ -338,10 +345,7 @@ async fn import_design(c: &Ctx, p: &Params) -> Result<(), String> {
     }
     let files = archive::unzip(&up.data).map_err(|e| format!("Import {e}."))?;
     let find_file = |n: &str| files.iter().find(|(name, _)| name == n).map(|(_, b)| b.clone());
-    let y: Value = find_file("configuration.yml")
-        .and_then(|b| serde_yaml::from_slice::<serde_yaml::Value>(&b).ok())
-        .and_then(|y| serde_json::to_value(y).ok())
-        .unwrap_or(Value::Null);
+    let y: Value = find_file("configuration.yml").and_then(|b| serde_yaml::from_slice::<serde_yaml::Value>(&b).ok()).and_then(|y| serde_json::to_value(y).ok()).unwrap_or(Value::Null);
     let content = find_file("index.html.liquid").map(|b| String::from_utf8_lossy(&b).into_owned());
     let mut errors = Errors::new();
     match y.get("version").and_then(Value::as_str) {

@@ -18,8 +18,8 @@ use crate::{
     auth::ApiUser,
     error::{AppError, AppResult, Problem},
     jobs::kind,
+    models::{Attrs, attrs, firmware::Firmware},
     render,
-    models::{attrs, firmware::Firmware, Attrs},
     state::AppState,
 };
 
@@ -33,11 +33,7 @@ fn invalid(errors: Value) -> AppError {
 
 fn fields(create: bool) -> Vec<F> {
     use Ty::*;
-    if create {
-        vec![f("version", Str).req().re(SEMVER), f("uri", Str).req().filled()]
-    } else {
-        vec![f("version", Str).re(SEMVER), f("uri", Str).filled()]
-    }
+    if create { vec![f("version", Str).req().re(SEMVER), f("uri", Str).req().filled()] } else { vec![f("version", Str).re(SEMVER), f("uri", Str).filled()] }
 }
 
 /// (firmware attrs incl. optional `uri`, model ids)

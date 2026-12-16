@@ -27,10 +27,8 @@ pub struct PlaylistItem {
 
 impl Table for PlaylistItem {
     const TABLE: &'static str = "playlist_item";
-    const COLUMNS: &'static [&'static str] = &[
-        "playlist_id", "screen_id", "position", "repeat_interval", "repeat_type", "repeat_days", "last_day_of_month", "start_at", "stop_at",
-        "hidden_at", "created_at", "updated_at",
-    ];
+    const COLUMNS: &'static [&'static str] =
+        &["playlist_id", "screen_id", "position", "repeat_interval", "repeat_type", "repeat_days", "last_day_of_month", "start_at", "stop_at", "hidden_at", "created_at", "updated_at"];
     const ORDER: &'static str = "playlist_id ASC, \"position\" ASC";
     const ORDER_WHERE: &'static str = "playlist_id ASC, \"position\" ASC";
 }

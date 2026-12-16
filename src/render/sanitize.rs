@@ -76,7 +76,9 @@ mod tests {
 
     #[test]
     fn strips_dangerous_keeps_extensions() {
-        let out = sanitize(r#"<div class="a" data-x="1" onclick="x()"><iframe src="x"></iframe><svg viewBox="0 0 1 1"><path d="M0"/></svg><link rel="stylesheet" href="https://t/x.css"><a href="javascript:alert(1)">x</a><script src="https://t/p.js"></script></div>"#);
+        let out = sanitize(
+            r#"<div class="a" data-x="1" onclick="x()"><iframe src="x"></iframe><svg viewBox="0 0 1 1"><path d="M0"/></svg><link rel="stylesheet" href="https://t/x.css"><a href="javascript:alert(1)">x</a><script src="https://t/p.js"></script></div>"#,
+        );
         assert!(out.contains(r#"class="a""#) && out.contains(r#"data-x="1""#));
         assert!(!out.contains("onclick") && !out.contains("iframe") && !out.contains("javascript:"));
         assert!(out.contains("<svg") && out.contains("<path d=\"M0\"") && out.contains("<link") && out.contains("<script src"));

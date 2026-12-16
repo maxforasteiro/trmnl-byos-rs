@@ -89,10 +89,7 @@ async fn devices_crud() {
     let res = t.json("POST", "/api/devices", Some(&auth), json!({ "device": { "model_id": mid, "playlist_id": null, "label": "Kitchen", "mac_address": "AA:BB:CC:00:00:01" } })).await;
     assert_status(&res, StatusCode::OK);
     let d = body_json(res).await["data"].clone();
-    assert_eq!(
-        keys(&d)[..8],
-        ["id", "model_id", "playlist_id", "screen_id", "label", "mac_address", "api_key", "firmware_profile"]
-    );
+    assert_eq!(keys(&d)[..8], ["id", "model_id", "playlist_id", "screen_id", "label", "mac_address", "api_key", "firmware_profile"]);
     assert_eq!(&keys(&d)[35..], ["width", "height"]);
     assert_eq!(d["label"], "Kitchen");
     assert_eq!(d["api_key"].as_str().unwrap().len(), 30);
@@ -167,7 +164,26 @@ async fn models_crud() {
     let m = body_json(res).await["data"].clone();
     assert_eq!(
         keys(&m),
-        ["default_palette_id", "id", "name", "label", "description", "kind", "mime_type", "colors", "bit_depth", "rotation", "offset_x", "offset_y", "scale_factor", "css", "width", "height", "created_at", "updated_at"]
+        [
+            "default_palette_id",
+            "id",
+            "name",
+            "label",
+            "description",
+            "kind",
+            "mime_type",
+            "colors",
+            "bit_depth",
+            "rotation",
+            "offset_x",
+            "offset_y",
+            "scale_factor",
+            "css",
+            "width",
+            "height",
+            "created_at",
+            "updated_at"
+        ]
     );
     assert_eq!(m["width"], 800);
     let id = m["id"].as_i64().unwrap();
@@ -310,7 +326,28 @@ async fn extensions_and_exchanges() {
     let e = body_json(res).await["data"].clone();
     assert_eq!(
         keys(&e),
-        ["id", "label", "name", "description", "kind", "mode", "tags", "static_body", "fields", "template", "data", "interval", "unit", "days", "last_day_of_month", "start_at", "created_at", "updated_at", "model_ids", "device_ids"]
+        [
+            "id",
+            "label",
+            "name",
+            "description",
+            "kind",
+            "mode",
+            "tags",
+            "static_body",
+            "fields",
+            "template",
+            "data",
+            "interval",
+            "unit",
+            "days",
+            "last_day_of_month",
+            "start_at",
+            "created_at",
+            "updated_at",
+            "model_ids",
+            "device_ids"
+        ]
     );
     assert_eq!((e["model_ids"].clone(), e["device_ids"].clone(), e["tags"].clone()), (json!([mid]), json!([]), json!(["a"])));
     let id = e["id"].as_i64().unwrap();
