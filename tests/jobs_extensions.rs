@@ -80,19 +80,19 @@ async fn poll_generation_renders_template_with_model_context() {
 #[tokio::test]
 async fn static_image_and_webhook_kinds() {
     let t = TestApp::new().await;
-    let mk = |kind: &str, extra: Value| {
-        let mut a = attrs(json!({ "name": kind, "label": kind, "kind": kind, "template": "{{ source_1.x }}|{{ source_1.url }}|{{ extension.values.city }}" }));
+    let mk = |kind: &str, tpl: &str, extra: Value| {
+        let mut a = attrs(json!({ "name": kind, "label": kind, "kind": kind, "template": tpl }));
         a.extend(extra.as_object().unwrap().clone());
         a
     };
-    let s = Extension::create(t.pool(), &mk("static", json!({ "static_body": { "x": "hello" }, "fields": [{ "keyname": "city", "default": "Rome" }] }))).await.unwrap();
-    assert_eq!(generate::generate(&t.state, &s, generate::context(&t.state, &s, None, None).await.unwrap()).await.unwrap(), "hello||Rome");
-    let i = Extension::create(t.pool(), &mk("image", json!({ "data": { "values": { "city": "Oslo" } }, "fields": [{ "keyname": "city", "default": "Rome" }] }))).await.unwrap();
+    let s = Extension::create(t.pool(), &mk("static", "{{ source_1.x }}|{{ extension.values.city }}", json!({ "static_body": { "x": "hello" }, "fields": [{ "keyname": "city", "default": "Rome" }] }))).await.unwrap();
+    assert_eq!(generate::generate(&t.state, &s, generate::context(&t.state, &s, None, None).await.unwrap()).await.unwrap(), "hello|Rome");
+    let i = Extension::create(t.pool(), &mk("image", "{{ source_1.url }}|{{ extension.values.city }}", json!({ "data": { "values": { "city": "Oslo" } }, "fields": [{ "keyname": "city", "default": "Rome" }] }))).await.unwrap();
     ExtensionExchange::create(t.pool(), &attrs(json!({ "extension_id": i.id, "template": "https://img.test/a.png" }))).await.unwrap();
-    assert_eq!(generate::generate(&t.state, &i, generate::context(&t.state, &i, None, None).await.unwrap()).await.unwrap(), "|https://img.test/a.png|Oslo");
-    let w = Extension::create(t.pool(), &mk("webhook", json!({}))).await.unwrap();
-    assert_eq!(generate::generate(&t.state, &w, generate::context(&t.state, &w, None, None).await.unwrap()).await.unwrap(), "||");
-    let bad = Extension::create(t.pool(), &mk("secure", json!({}))).await.unwrap();
+    assert_eq!(generate::generate(&t.state, &i, generate::context(&t.state, &i, None, None).await.unwrap()).await.unwrap(), "https://img.test/a.png|Oslo");
+    let w = Extension::create(t.pool(), &mk("webhook", "{{ extension.label }}", json!({}))).await.unwrap();
+    assert_eq!(generate::generate(&t.state, &w, generate::context(&t.state, &w, None, None).await.unwrap()).await.unwrap(), "webhook");
+    let bad = Extension::create(t.pool(), &mk("secure", "x", json!({}))).await.unwrap();
     let err = generate::generate(&t.state, &bad, json!({})).await.unwrap_err();
     assert!(err.downcast_ref::<generate::Permanent>().is_some());
 }
@@ -133,15 +133,15 @@ async fn attachment_delete_jobs_remove_files_and_reject_traversal() {
     let t = app_in(dir.path()).await;
     let up = dir.path().join("public/uploads");
     std::fs::create_dir_all(up.join("cache")).unwrap();
-    std::fs::write(up.join("abc.png"), "x").unwrap();
-    std::fs::write(up.join("cache/def.png"), "x").unwrap();
-    t.state.jobs.enqueue(kind::STORE_DELETE, json!(["abc.png"])).await.unwrap();
-    t.state.jobs.enqueue(kind::CACHE_DELETE, json!(["def.png"])).await.unwrap();
-    t.state.jobs.enqueue(kind::STORE_DELETE, json!(["missing.png"])).await.unwrap();
+    std::fs::write(up.join("0123456789abcdef0123456789abcdef.png"), "x").unwrap();
+    std::fs::write(up.join("cache/fedcba9876543210fedcba9876543210.png"), "x").unwrap();
+    t.state.jobs.enqueue(kind::STORE_DELETE, json!(["0123456789abcdef0123456789abcdef.png"])).await.unwrap();
+    t.state.jobs.enqueue(kind::CACHE_DELETE, json!(["fedcba9876543210fedcba9876543210.png"])).await.unwrap();
+    t.state.jobs.enqueue(kind::STORE_DELETE, json!(["00000000000000000000000000000000.png"])).await.unwrap();
     for _ in 0..3 {
         jobs::queue::work_once(&t.state).await.unwrap();
     }
-    assert!(!up.join("abc.png").exists() && !up.join("cache/def.png").exists());
+    assert!(!up.join("0123456789abcdef0123456789abcdef.png").exists() && !up.join("cache/fedcba9876543210fedcba9876543210.png").exists());
     assert_eq!(t.state.jobs.count("ready").await.unwrap(), 0);
 
     t.state.jobs.enqueue(kind::STORE_DELETE, json!(["../outside"])).await.unwrap();

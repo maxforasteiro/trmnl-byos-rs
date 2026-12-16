@@ -20,13 +20,11 @@ pub struct HtmlScreen {
 
 /// Liquid render of `template` against `context`.
 pub fn render_template(template: &str, context: &Value) -> Result<String> {
-    let parser = liquid::ParserBuilder::with_stdlib().build()?;
-    let globals = liquid::model::to_object(context)?;
-    Ok(parser.parse(template)?.render(&globals)?)
+    crate::render::liquid::render(template, context)
 }
 
 pub fn sanitize(html: &str) -> String {
-    html.to_owned()
+    crate::render::sanitize::sanitize(html)
 }
 
 /// Ruby `extension.html.erb` layout around the rendered content.
@@ -59,14 +57,6 @@ pub async fn upsert_screen(_state: &AppState, _model_id: Option<i64>, _attrs: &V
 
 /// Delete a stored upload (`<public_root>/uploads/<id>`, or `uploads/cache/<id>`). Missing files are fine.
 pub async fn delete_file(state: &AppState, id: &str, cache: bool) -> Result<()> {
-    anyhow::ensure!(!id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.'), "invalid file id {id:?}");
-    anyhow::ensure!(!id.contains(".."), "invalid file id {id:?}");
-    let mut path = state.config.public_root.join("uploads");
-    if cache {
-        path.push("cache");
-    }
-    match tokio::fs::remove_file(path.join(id)).await {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-        _ => Ok(()),
-    }
+    let root = &state.config.public_root;
+    if cache { crate::render::storage::delete_cache(root, id) } else { crate::render::storage::delete(root, id) }
 }

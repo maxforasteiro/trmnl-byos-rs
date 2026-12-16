@@ -4,7 +4,6 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use rand::Rng;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
 
@@ -78,15 +77,9 @@ pub async fn download(state: &AppState, url: &str, hosts: &[&str], allow_http: b
     res.bytes().await.map(|b| b.to_vec()).map_err(|e| e.to_string())
 }
 
-/// Atomic write of `bytes` under `<public_root>/uploads/<hex32>.<ext>`; returns the id.
+/// Store `bytes` as `<public_root>/uploads/<hex32>.<ext>`; returns the id.
 pub async fn store_file(state: &AppState, bytes: &[u8], ext: &str) -> Result<String> {
-    let id = format!("{}.{ext}", hex::encode(rand::rng().random::<[u8; 16]>()));
-    let dir = state.config.public_root.join("uploads");
-    tokio::fs::create_dir_all(&dir).await?;
-    let tmp = dir.join(format!(".{id}.tmp"));
-    tokio::fs::write(&tmp, bytes).await?;
-    tokio::fs::rename(&tmp, dir.join(&id)).await?;
-    Ok(id)
+    crate::render::storage::put(&state.config.public_root, bytes, ext)
 }
 
 /// Download every remote firmware release not stored yet. Failures are logged and skipped (Ruby never raises here).
@@ -115,7 +108,7 @@ pub async fn sync_firmware(state: &AppState, base: &str, hosts: &[&str], allow_h
         let a: Attrs = attrs(json!({ "version": record.latest, "attachment_data": data }));
         if let Err(e) = Firmware::create_with_models(&state.db, &a, &[model.id]).await {
             tracing::error!(version = %record.latest, "firmware create failed: {e}");
-            let _ = tokio::fs::remove_file(state.config.public_root.join("uploads").join(&id)).await;
+            let _ = crate::render::storage::delete(&state.config.public_root, &id);
         }
     }
     Ok(())
