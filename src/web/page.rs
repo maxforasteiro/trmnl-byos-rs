@@ -126,3 +126,31 @@ pub fn editor(id: &str, name: &str, language: &str, value: &str, read_only: bool
     let mode = if read_only { r#" data-mode="read""# } else { "" };
     format!(r#"<textarea id="{id}" name="{name}" class="bit-editor" data-language="{language}"{mode}>{}</textarea>"#, esc(value))
 }
+
+/// Labelled `<input>` row; ids are `<scope>_<key>`, names `<scope>[<key>]`, popover target = key.
+pub fn input_row(errors: &Errors, fields: &Fields, scope: &str, key: &str, label: &str, kind: &str, default: &str, extra: &str) -> String {
+    let id = format!("{scope}_{key}");
+    let v = val(fields, key, default);
+    let control = format!(r#"<input type="{kind}" id="{id}" name="{scope}[{key}]" value="{}" class="value" {extra}>"#, esc(v));
+    field(errors, key, &id, label, Some(key), &control)
+}
+
+/// Import popover (multipart zip upload). `extra` is rendered before the file input.
+pub fn import_popover(c: &Ctx, path: &str, scope: &str, message: &str, extra: &str, cancel: &str) -> String {
+    let form = format!(
+        r#"<form action="{p}" method="post" enctype="multipart/form-data" class="bit-form">{}<p>{}</p>{extra}<input type="file" id="{scope}_attachment" name="{scope}[attachment]" class="value" accept="application/zip"><div class="form-actions"><input type="submit" value="Submit" class="bit-button-accept" hx-post="{p}" hx-encoding="multipart/form-data" hx-trigger="click" hx-target=".site-body" hx-select=".site-body" hx-disable="this">{}</div></form>"#,
+        c.csrf_field(),
+        esc(message),
+        cancel_link(cancel),
+        p = esc(path)
+    );
+    popover_content("import", "Import", &form)
+}
+
+/// Map the failing column of a UNIQUE violation to `{col: ["must be unique"]}`.
+pub fn unique_errors(err: &sqlx::Error) -> Option<Errors> {
+    let sqlx::Error::Database(d) = err else { return None };
+    let rest = d.message().strip_prefix("UNIQUE constraint failed: ")?;
+    let col = rest.split(',').next()?.rsplit('.').next()?;
+    Some(errors_one(col, "must be unique"))
+}
