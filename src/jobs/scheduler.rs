@@ -1,5 +1,5 @@
 //! Cron scheduler. Schedules live in the `schedule` table (name PK). Missed ticks are not back-filled.
-//! Cron expressions are evaluated in UTC (Ruby used server-local time).
+//! Cron expressions are evaluated in server-local time, like Ruby (`TZ` env controls it).
 
 use std::{str::FromStr, time::Duration};
 
@@ -82,7 +82,7 @@ pub async fn tick(state: &AppState, from: DateTime<Utc>, to: DateTime<Utc>) -> R
             tracing::warn!(name = %s.name, cron = %s.cron, "invalid cron, skipping");
             continue;
         };
-        if cron.find_next_occurrence(&from, false).is_ok_and(|next| next <= to) {
+        if cron.find_next_occurrence(&from.with_timezone(&chrono::Local), false).is_ok_and(|next| next.with_timezone(&Utc) <= to) {
             state.jobs.enqueue(&s.kind, serde_json::from_str(&s.args).unwrap_or(json!([]))).await?;
             fired += 1;
         }

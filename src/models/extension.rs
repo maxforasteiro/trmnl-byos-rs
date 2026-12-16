@@ -58,25 +58,22 @@ impl Extension {
         format!("extension-{}", self.name)
     }
 
-    /// 5-field cron derived from interval/unit/days/last_day_of_month/start_at; `None` for unit `none`.
-    /// shortcut: week interval > 1 is not expressible in cron (treated as every week), upgrade if Ruby's Croner semantics are needed.
+    /// 5-field cron, port of Ruby `Extension#to_cron` + `Aspects::Croner`; `None` for unit `none`/unknown.
+    /// Like Ruby, `*/N` is calendar-aligned. Week uses only `days` (interval ignored); empty days -> Sunday.
     pub fn to_cron(&self) -> Option<String> {
-        let n = self.interval.max(1);
-        let step = |n: i64| if n == 1 { "*".to_owned() } else { format!("*/{n}") };
+        let n = self.interval;
         let (m, h) = (self.start_at.minute(), self.start_at.hour());
         Some(match self.unit.as_str() {
-            "minute" => format!("{} * * * *", step(n)),
-            "hour" => format!("{m} {} * * *", step(n)),
-            "day" => format!("{m} {h} {} * *", step(n)),
+            "minute" => format!("*/{n} * * * *"),
+            "hour" => format!("{m} */{n} * * *"),
+            "day" => format!("{m} {h} */{n} * *"),
             "week" => {
-                let days: Vec<String> = if self.days.is_empty() {
-                    vec![self.start_at.weekday().num_days_from_sunday().to_string()]
-                } else {
-                    self.days.iter().filter_map(|d| WEEKDAYS.iter().position(|w| w.eq_ignore_ascii_case(d))).map(|i| i.to_string()).collect()
-                };
-                format!("{m} {h} * * {}", days.join(","))
+                let days: Vec<String> =
+                    self.days.iter().filter_map(|d| WEEKDAYS.iter().position(|w| w.eq_ignore_ascii_case(d))).map(|i| i.to_string()).collect();
+                format!("{m} {h} * * {}", if days.is_empty() { "0".to_owned() } else { days.join(",") })
             }
-            "month" => format!("{m} {h} {} {} *", if self.last_day_of_month { "L".to_owned() } else { self.start_at.day().to_string() }, step(n)),
+            "month" if self.last_day_of_month => format!("{m} {h} L */{n} *"),
+            "month" => format!("{m} {h} * */{n} *"),
             _ => return None,
         })
     }
