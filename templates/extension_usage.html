@@ -1,0 +1,60 @@
+    <details open x-show="input === 'source'">
+      <summary>Usage</summary>
+
+      <p>Provides read-only data sourced from your exchanges. This allows you to see all keys and values for use within your Liquid template.</p>
+
+      <p>When supplying a single exchange, your Liquid template key will be <code>{{source_1}}</code>. Each subsequent exchange will be the next number in the sequence. Example: <code>{{source_1}}</code>, <code>{{source_2}}</code>, and so forth. Each key is numbered in the same order as your exchanges.</p>
+
+      <p>💡 In situations in where you have numeric keys, use brackets to reference the value. Example: <code>{"source_1": {"1": {"label": "Test"}}}</code>. This means you'd use <code>{{source_1["1"].label]}}</code> in your Liquid template to get the value.</p>
+    </details>
+
+    <details open x-show="input === 'sensors'">
+      <summary>Usage</summary>
+
+      <p>Provides read-only sensor data for use in your <a href="https://shopify.github.io/liquid/">Liquid</a> templates and is obtained as follows:</p>
+
+      <ul>
+        <li><strong>Device</strong>: Obtained from sensors connected to your ePaper device(s).</li>
+        <li><strong>Server</strong>: Obtained from the sensors connected to the host that Terminus is running on. For example, a Raspberry Pi, using the <a href="https://github.com/usetrmnl/sensor_scanner">Sensor Scanner</a> project.</li>
+      </ul>
+
+      <p>To access sensor data within your Liquid template, use the top-level <code>{{sensors}}</code> key. This will be empty when no sensors are connected.</p>
+    </details>
+
+    <details open x-show="input === 'fields'">
+      <summary>Usage</summary>
+
+      <p>Provides editable data which allows you to supply custom form fields for use in your template. <em>Must be a JSON array of hashes</em>.</p>
+
+      <p>These fields can be used in your Liquid template as follows:</p>
+
+      <ul>
+        <li><code>{{extension.fields}}</code>: Provides full access to all fields which means you can loop over all fields or pluck out a specific field by index. Example: <code>{{extension.fields[0].name}}</code>.</li>
+        <li><code>{{extension.values}}</code>: Provides quick access to the default values (i.e. the value of the <code>default</code> key) of your fields. You can access these values via the key's name (i.e. <code>keyname</code>). Example: <code>{{extension.values.demo}}</code>.</li>
+      </ul>
+
+      <p>💡 Check out our <a href="https://help.trmnl.com/en/articles/10513740-custom-plugin-form-builder">Help Center</a> documentation for further examples.</p>
+    </details>
+
+    <details open x-show="input === 'data'">
+      <summary>Usage</summary>
+
+      <p>Provides editable data for use in your <a href="https://shopify.github.io/liquid">Liquid</a> templates. All keys are wrapped within a top-level <code>extension</code> key. For example, let's assume you have the following content:</p>
+
+      <p><code>{"label": "This is a demo!"}</code></p>
+
+      <p>This means you can leverage the above in your Liquid template as <code>{{extension.data.label}}</code>.</p>
+
+      <p>This includes field defaults when importing from the <a href="/extensions/gallery">Gallery</a> which will show up under a top-level <code>values</code> key. To override a field, use the <code>keyname</code> value as your key and any default or option as the value. Ensure you adhere to the <code>field_type</code> when adding a custom value. For example, let's say you have the following field (truncated for brevity):</p>
+
+      <pre>
+{
+  "keyname": "temperature",
+  "options": [
+    {"Celsius": "celsius"},
+    {"Fahrenheit": "fahrenheit"}
+  ]
+}</pre>
+
+      <p>This means you could set your preference as follows: <code>{"values": {"temperature": "fahrenheit"}}</code>. In the future, this'll be configurable via form fields within the UI but, for now, you have to manually edit this data.</p>
+    </details>

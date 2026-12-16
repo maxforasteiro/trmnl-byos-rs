@@ -42,6 +42,10 @@ pub struct Browser {
 pub const PASSWORD: &str = "correct horse battery";
 
 pub async fn app_state(seeded: bool) -> AppState {
+    app_state_with(seeded, |_| {}).await
+}
+
+pub async fn app_state_with(seeded: bool, tweak: impl FnOnce(&mut Config)) -> AppState {
     let pool = db::memory().await.expect("memory db");
     if seeded {
         db::seed_embedded(&pool).await.expect("seed");
@@ -49,18 +53,27 @@ pub async fn app_state(seeded: bool) -> AppState {
     let mut config = Config::for_test();
     // Renders fail fast (nothing listens here) instead of launching a local Chrome.
     config.chrome_url = Some("http://127.0.0.1:1".into());
+    tweak(&mut config);
     AppState::new(pool, config)
 }
 
 impl Browser {
     pub async fn new(seeded: bool) -> Self {
-        let state = app_state(seeded).await;
+        Self::with_config(seeded, |_| {}).await
+    }
+
+    pub async fn with_config(seeded: bool, tweak: impl FnOnce(&mut Config)) -> Self {
+        let state = app_state_with(seeded, tweak).await;
         Self { router: trmnl_byos::app(state.clone()), state, cookies: HashMap::new(), csrf: String::new() }
     }
 
     /// Seeded app, a verified user and an authenticated session.
     pub async fn logged_in() -> Self {
-        let mut b = Self::new(true).await;
+        Self::logged_in_with(|_| {}).await
+    }
+
+    pub async fn logged_in_with(tweak: impl FnOnce(&mut Config)) -> Self {
+        let mut b = Self::with_config(true, tweak).await;
         b.create_user("admin@example.com", PASSWORD, 2).await;
         b.login("admin@example.com", PASSWORD).await;
         b
