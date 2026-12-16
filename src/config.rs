@@ -32,6 +32,8 @@ pub struct Config {
     pub http_timeout_write: u64,
     pub rack_attack_allowed_subnets: Vec<String>,
     pub sensors_path: PathBuf,
+    /// Base URL of the TRMNL website/API (gallery recipes and archives). `TRMNL_API_URI`.
+    pub trmnl_api_uri: String,
     pub session_inactivity_limit: i64,
     pub session_lifetime_limit: i64,
     pub session_expiration_enabled: bool,
@@ -105,6 +107,7 @@ impl Config {
             http_timeout_read: pos("HTTP_TIMEOUT_READ", 10)?,
             http_timeout_write: pos("HTTP_TIMEOUT_WRITE", 10)?,
             rack_attack_allowed_subnets: list("RACK_ATTACK_ALLOWED_SUBNETS"),
+            trmnl_api_uri: s("TRMNL_API_URI").unwrap_or_else(|| "https://trmnl.com".into()),
             sensors_path: s("SENSORS_PATH").map(PathBuf::from).unwrap_or_else(|| public_root.join("sensors.json")),
             session_inactivity_limit: int("SESSION_INACTIVITY_LIMIT", 1800)?,
             session_lifetime_limit: int("SESSION_LIFETIME_LIMIT", 86400)?,
