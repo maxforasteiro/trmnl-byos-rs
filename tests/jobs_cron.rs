@@ -24,6 +24,10 @@ fn ext(unit: &str, interval: i64, days: &[&str], last: bool) -> Extension {
         start_at: t,
         mode: "light".into(),
         webhook_token: None,
+        template_half_horizontal: None,
+        template_half_vertical: None,
+        template_quadrant: None,
+        template_shared: None,
         created_at: t,
         updated_at: t,
     }
