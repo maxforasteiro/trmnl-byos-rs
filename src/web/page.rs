@@ -128,6 +128,7 @@ pub fn editor(id: &str, name: &str, language: &str, value: &str, read_only: bool
 }
 
 /// Labelled `<input>` row; ids are `<scope>_<key>`, names `<scope>[<key>]`, popover target = key.
+#[allow(clippy::too_many_arguments)]
 pub fn input_row(errors: &Errors, fields: &Fields, scope: &str, key: &str, label: &str, kind: &str, default: &str, extra: &str) -> String {
     let id = format!("{scope}_{key}");
     let v = val(fields, key, default);

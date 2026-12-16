@@ -159,6 +159,7 @@ enum Mode {
     Clone(i64),
 }
 
+#[allow(clippy::type_complexity)]
 async fn form_body(c: &Ctx, mode: Mode, model: Option<&Model>, f: &Fields, errors: &Errors) -> sqlx::Result<String> {
     let mut conn = c.state.db.acquire().await?;
     let palettes = match model {
