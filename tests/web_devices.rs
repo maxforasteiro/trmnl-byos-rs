@@ -41,7 +41,7 @@ async fn devices_crud() {
     bad[14].1 = "20:00";
     let r = b.post("/devices", &bad).await;
     assert!(r.contains("must consists of six capitalized hexadecimal segments") && r.contains("must be greater than 0"));
-    assert!(r.contains("must have corresponding stop time") && r.contains("must have corresponding start time") == false);
+    assert!(r.contains("must have corresponding stop time") && !r.contains("must have corresponding start time"));
 
     let r = b.post("/devices", &form(&mid, "AA:BB:CC:DD:EE:FF")).await;
     assert_eq!(r.status, StatusCode::OK);
@@ -63,7 +63,7 @@ async fn devices_crud() {
     upd[14].1 = "20:00";
     upd[15].1 = "06:00";
     let r = b.htmx_put(&format!("/devices/{id}"), &upd).await;
-    assert!(r.body.starts_with("<title>Kitchen 2 Device | Terminus</title>") && r.contains("08:00 PM") == false && r.contains("06:00 AM"), "{}", r.body);
+    assert!(r.body.starts_with("<title>Kitchen 2 Device | Terminus</title>") && !r.contains("08:00 PM") && r.contains("06:00 AM"), "{}", r.body);
     assert_eq!(b.get("/devices?query=kitchen").await.status, StatusCode::OK);
 
     // logs
