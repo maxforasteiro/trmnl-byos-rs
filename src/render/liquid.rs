@@ -217,7 +217,7 @@ fn hoist_templates(src: &str) -> (String, Vec<(String, String)>) {
 
 /// Render `template` with `ctx` (a JSON object).
 pub fn render(template: &str, ctx: &J) -> Result<String> {
-    let (src, partials) = hoist_templates(template);
+    let (mut src, partials) = hoist_templates(template);
     let mut source = InMemorySource::new();
     for (n, b) in partials {
         source.add(n, b);
@@ -227,9 +227,98 @@ pub fn render(template: &str, ctx: &J) -> Result<String> {
         builder = builder.filter(Parse(n, *f));
     }
     let parser = builder.partials(EagerCompiler::new(source)).build().map_err(|e| anyhow!("{e}"))?;
-    let tpl = parser.parse(&src).map_err(|e| anyhow!("{e}"))?;
-    let globals = liquid::model::to_object(ctx).unwrap_or_default();
-    tpl.render(&globals).map_err(|e| anyhow!("{e}"))
+    // Ruby Liquid is lenient: undefined variables/indexes render empty. liquid-rs errors instead,
+    // so on each reported miss either register the path as null or, under a null parent, rewrite
+    // the expression to `nil` (keeping `{% if parent %}` falsy), then retry.
+    let mut ctx = ctx.clone();
+    for _ in 0..200 {
+        let tpl = parser.parse(&src).map_err(|e| anyhow!("{e}"))?;
+        let globals = liquid::model::to_object(&ctx).unwrap_or_default();
+        let msg = match tpl.render(&globals) {
+            Ok(out) => return Ok(out),
+            Err(e) => e.to_string(),
+        };
+        let progressed = if msg.contains("Unknown index") && null_parent(&ctx, &msg) {
+            nil_expr(&mut src, &msg)
+        } else if msg.contains("Unknown variable") || msg.contains("Unknown index") {
+            fill_missing(&mut ctx, &msg)
+        } else {
+            false
+        };
+        if !progressed {
+            return Err(anyhow!("{msg}"));
+        }
+    }
+    Err(anyhow!("too many undefined variables"))
+}
+
+fn null_parent(ctx: &J, msg: &str) -> bool {
+    let Some(v) = ctx_field(msg, "variable") else { return false };
+    let mut cur = ctx;
+    for seg in v.split('.') {
+        cur = match cur {
+            J::Object(m) => match m.get(seg) { Some(c) => c, None => return false },
+            J::Array(a) => match seg.parse::<usize>().ok().and_then(|i| a.get(i)) { Some(c) => c, None => return false },
+            _ => return false,
+        };
+    }
+    cur.is_null()
+}
+
+// shortcut: only dotted paths (a.b.c) are rewritten under a null parent, not a[0].b; fails with the liquid error otherwise.
+fn nil_expr(src: &mut String, msg: &str) -> bool {
+    let (Some(v), Some(i)) = (ctx_field(msg, "variable"), ctx_field(msg, "requested index")) else { return false };
+    let path = regex::escape(&format!("{v}.{i}"));
+    let re = regex::Regex::new(&format!(r"(?:^|[^\w.\-])({path}(?:\.[\w-]+)*)(?:[^\w\-]|$)")).unwrap();
+    let Some(m) = re.captures(src).and_then(|c| c.get(1)) else { return false };
+    src.replace_range(m.range(), "nil");
+    true
+}
+
+fn ctx_field<'a>(msg: &'a str, key: &str) -> Option<&'a str> {
+    msg.lines().find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('='))
+}
+
+/// Sets the missing path named by a liquid error to null; false if no progress is possible.
+fn fill_missing(ctx: &mut J, msg: &str) -> bool {
+    let (mut path, last): (Vec<&str>, &str) = if msg.contains("Unknown index") {
+        match (ctx_field(msg, "variable"), ctx_field(msg, "requested index")) {
+            (Some(v), Some(i)) => (v.split('.').collect(), i),
+            _ => return false,
+        }
+    } else {
+        match ctx_field(msg, "requested variable") {
+            Some(v) => (vec![], v),
+            None => return false,
+        }
+    };
+    path.push(last);
+    let mut cur = ctx;
+    for (n, seg) in path.iter().enumerate() {
+        let end = n + 1 == path.len();
+        if cur.is_null() {
+            *cur = J::Object(Default::default());
+        }
+        cur = match cur {
+            J::Object(m) if end => return m.insert((*seg).to_owned(), J::Null).is_none(),
+            J::Object(m) => m.entry((*seg).to_owned()).or_insert(J::Null),
+            J::Array(a) => match seg.parse::<usize>() {
+                Ok(i) if i < 1000 => {
+                    let grew = i >= a.len();
+                    if grew {
+                        a.resize(i + 1, J::Null);
+                    }
+                    if end {
+                        return grew;
+                    }
+                    &mut a[i]
+                }
+                _ => return false,
+            },
+            _ => return false,
+        };
+    }
+    false
 }
 
 #[cfg(test)]
@@ -280,5 +369,13 @@ mod tests {
     #[test]
     fn parse_error() {
         assert!(render("{% if %}", &json!({})).is_err());
+    }
+
+    #[test]
+    fn undefined_is_empty() {
+        let c = json!({"a": {}, "n": null, "l": [1]});
+        assert_eq!(r("[{{ x }}][{{ w.y.z }}][{{ a.b.c }}][{{ n.b }}][{{ l[5] }}]", c.clone()), "[][][][][]");
+        assert_eq!(r("{% if user %}yes{% else %}no{% endif %}{{ user.name }}", c.clone()), "no");
+        assert_eq!(r("{{ x | default: 'd' }}", c), "d");
     }
 }
