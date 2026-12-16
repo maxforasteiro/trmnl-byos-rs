@@ -24,3 +24,47 @@ Terminus settings (same names/defaults as Ruby, see `docs/spec/data.md` §4): `A
 `SESSION_INACTIVITY_LIMIT`, `SESSION_LIFETIME_LIMIT`, `SESSION_EXPIRATION_ENABLED`. `KEYVALUE_URL` is intentionally unused.
 
 Logging: `RUST_LOG` (default `info,sqlx=warn`).
+`CHROME_BIN` selects the local Chromium; `ASSETS_ROOT` the `static/` dir; `VENDOR_ROOT` the cache of trmnl.com `plugins.css/js`
+(default `<PUBLIC_ROOT>/vendor`, auto-downloaded on first boot, pre-seeded by `tools/fetch_vendor.sh`).
+
+## Docker
+
+```sh
+APP_SECRET=$(openssl rand -hex 40) docker compose up --build   # http://localhost:2300
+```
+
+Multi-stage image with Chromium, `static/` and the cached framework assets; runs as non-root (uid 10001). Volumes: `/app/data` (SQLite)
+and `/app/public/uploads`. Font/model/firmware sync jobs and gallery import need internet.
+
+## CLI
+
+`trmnl-byos` serves. `trmnl-byos import <dir>` imports images with sidecar metadata (Ruby `Screens::Importer`; format in `src/render/importer.rs`).
+
+## Feature matrix vs Ruby Terminus
+
+| Area | Status |
+|---|---|
+| Device API (`/api/setup`, `/display`, `/log`, devices, screens, models, palettes, firmware, JWT login, extensions, playlists) | Ported, tested |
+| Device commands (forward/backward/last/refresh/sleep/pause/wipe), sleep windows, firmware update/reset | Ported |
+| Interrupt screens (welcome/sleep/identify/error/guest/refresh) | Ported (needs Chromium) |
+| Web admin: devices, logs, playlists + items, screens/uploads, models, palettes, designs, firmware, users, extensions, gallery, exchanges, import/export, dashboard | Ported |
+| Auth: login/register/logout, CSRF, session limits, per-login throttle | Ported |
+| Render: HTML via Chromium, image convert (rotate/resize/dither/posterize, PNG/BMP3), upsert + delayed cleanup | Ported (Rust `image`, no ImageMagick) |
+| Extensions: scheduled fetch, Liquid + trmnl filters (lenient), sanitizer, layout | Ported |
+| Jobs: SQLite queue with retries + cron scheduler (no Redis) | Ported |
+| Synchronizers: palettes, models, firmware, fonts, sensors | Ported |
+| Rack::Attack: IP throttle, blank-UA block, `/api/setup` throttle | API ported (`api/guard.rs`); web parts missing |
+| `Screens::Importer`, `Screens::Faux`, `screen_wiper.png` | Ported (own sidecar format) |
+| Docker / compose / CI | Added |
+
+## Known gaps / differences
+
+- Remember-me cookie (`_remember`) is a no-op; common-password list is a small sample, not Rodauth's.
+- `/up` returns plain `OK` (Ruby: green HTML page).
+- Gallery import uses a minimal transformer (settings.yml + `full.liquid`); Ruby's remote transformers handle more.
+- Liquid leniency is emulated by retrying on liquid-rs errors; under a `nil` parent only dotted paths (`a.b.c`) are neutralised, not `a[0].b`.
+- Importer: Ruby's `metapath` format is not reproduced.
+- Chromium is the headless CLI (`--screenshot`), not Ferrum; pixels can differ slightly. `plugins.css` fonts need the font sync job.
+- Framework css/js (~19 MB) are fetched from trmnl.com, not committed; an offline first boot links the remote URLs.
+- Dithering is not byte-identical to ImageMagick.
+- Not verified: Docker image run on CI, long-running soak.
