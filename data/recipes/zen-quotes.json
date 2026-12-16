@@ -1,0 +1,22 @@
+{
+  "name": "zen-quotes",
+  "label": "Zen Quotes",
+  "description": "Quote of the day from zenquotes.io.",
+  "kind": "poll",
+  "interval": 12,
+  "unit": "hour",
+  "mode": "text",
+  "tags": [
+    "recipe",
+    "larapaper"
+  ],
+  "fields": [],
+  "template": "{% assign quote = source_1[0] %}\n<div class=\"{{ extension.css_classes }}\">\n  <div class=\"view view--full\">\n    <div class=\"layout layout--col\">\n      <div class=\"b-h-gray-1\">{{ quote.a }}</div>\n      {% assign len = quote.q | size %}\n      {% if len < 300 %}\n      <p class=\"value\">{{ quote.q }}</p>\n      {% else %}\n      <p class=\"value--small\">{{ quote.q }}</p>\n      {% endif %}\n    </div>\n    <div class=\"title_bar\">\n      <span class=\"title\">Zen Quotes</span>\n    </div>\n  </div>\n</div>\n",
+  "exchanges": [
+    {
+      "verb": "get",
+      "template": "https://zenquotes.io/api/today",
+      "headers": {}
+    }
+  ]
+}

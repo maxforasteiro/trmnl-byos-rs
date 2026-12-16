@@ -1,0 +1,22 @@
+{
+  "name": "day-in-history",
+  "label": "This Day in History",
+  "description": "Wikipedia events and births for today (jvivona/tidbyt-data).",
+  "kind": "poll",
+  "interval": 12,
+  "unit": "hour",
+  "mode": "text",
+  "tags": [
+    "recipe",
+    "larapaper"
+  ],
+  "fields": [],
+  "template": "<div class=\"{{ extension.css_classes }}\">\n<div class=\"view view--full\">\n<div class=\"layout\">\n    <div class=\"columns\">\n        <div class=\"column\"\n             data-list-limit=\"true\"\n             data-list-max-height=\"340\">\n            <div class=\"title center\">Events</div>\n            {% for event in source_1.metadata.events limit: 7 %}\n                <div class=\"item \">\n                    <div class=\"meta\">\n                        <span class=\"index\"></span>\n                    </div>\n                    <div class=\"content\">\n                        <span class=\"title title--small\">{{ source_1.events[event].year }}</span>\n                        <span class=\"description clamp--3\">{{ source_1.events[event].text }}</span>\n                    </div>\n                </div>\n            {% endfor %}\n        </div>\n        <div class=\"column\"\n             data-list-limit=\"true\"\n             data-list-max-height=\"340\">\n            <div class=\"title center\">Births</div>\n            {% for birth in source_1.metadata.births limit:4 %}\n                <div class=\"item \">\n                    <div class=\"meta\">\n                        <span class=\"index\"></span>\n                    </div>\n                    <div class=\"content\">\n                        <span class=\"title title--small\">{{ source_1.births[birth].year }}</span>\n                        <span class=\"description clamp--1\">{{ source_1.births[birth].text }}</span>\n                    </div>\n                </div>\n            {% endfor %}\n            <div class=\"title center\">Deaths</div>\n            {% for death in source_1.metadata.deaths limit:4 %}\n                <div class=\"item \">\n                    <div class=\"meta\">\n                        <span class=\"index\"></span>\n                    </div>\n                    <div class=\"content\">\n                        <span class=\"title title--small\">{{ source_1.deaths[death].year }}</span>\n                        <span class=\"description clamp--1\">{{ source_1.deaths[death].text }}</span>\n                    </div>\n                </div>\n            {% endfor %}\n        </div>\n    </div>\n</div>\n<div class=\"title_bar\">\n    <img class=\"image\"\n         src=\"https://raw.githubusercontent.com/jvivona/tidbyt-data/refs/heads/main/thisdayinhistwikipedia/thisdayinhist_icon.svg\">\n    <span class=\"title\">This Day in History (Wikipedia)</span>\n\n    <span class=\"instance\">{{ source_1.metadata.current_date }}</span>\n</div>\n</div>\n</div>\n",
+  "exchanges": [
+    {
+      "verb": "get",
+      "template": "https://raw.githubusercontent.com/jvivona/tidbyt-data/refs/heads/main/thisdayinhistwikipedia/thisdayinhist.json",
+      "headers": {}
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "name": "holidays-ical",
+  "label": "Holidays (iCal)",
+  "description": "Upcoming public holidays from officeholidays.com iCal feeds; pick the country in the extension fields.",
+  "kind": "poll",
+  "interval": 12,
+  "unit": "hour",
+  "mode": "text",
+  "tags": [
+    "recipe",
+    "larapaper"
+  ],
+  "fields": [
+    {
+      "keyname": "calendar",
+      "field_type": "select",
+      "name": "Calendar",
+      "description": "Country calendar",
+      "default": "austria",
+      "options": [
+        "usa",
+        "austria",
+        "australia",
+        "canada",
+        "germany",
+        "united-kingdom"
+      ]
+    }
+  ],
+  "template": "{% assign today = \"now\" | date: \"%Y-%m-%d\" %}\n{% assign events = source_1[0].events | sort: \"start_at\" %}\n<div class=\"{{ extension.css_classes }}\">\n  <div class=\"view view--full\">\n    <div class=\"layout layout--col gap--small\">\n      <table class=\"table\">\n        <colgroup><col span=\"3\" style=\"width: 33%\" /></colgroup>\n        <thead>\n          <tr>\n            <th><span class=\"title\">Date</span></th>\n            <th><span class=\"title\">Event</span></th>\n            <th><span class=\"title\">Location</span></th>\n          </tr>\n        </thead>\n        <tbody>\n          {% assign shown = 0 %}\n          {% for event in events %}\n            {% assign end_day = event.end_at | default: event.start_at | slice: 0, 10 %}\n            {% if end_day >= today and shown < 8 %}\n              {% assign shown = shown | plus: 1 %}\n              <tr>\n                <td><span class=\"label\">{{ event.start_at | slice: 0, 10 | append: \" 00:00:00\" | date: \"%a, %b %-d\" }}</span></td>\n                <td><span class=\"label label--inverted\">{{ event.summary | default: \"Untitled event\" }}</span></td>\n                <td><span class=\"label\">{{ event.location | default: \"—\" | truncate: 50 }}</span></td>\n              </tr>\n            {% endif %}\n          {% endfor %}\n          {% if shown == 0 %}\n          <tr><td colspan=\"3\"><span class=\"label\">No events available</span></td></tr>\n          {% endif %}\n        </tbody>\n      </table>\n    </div>\n    <div class=\"title_bar\">\n      <span class=\"title\">Public Holidays</span>\n      <span class=\"instance\">updated: {{ \"now\" | date: \"%b %-d, %H:%M\" }}</span>\n    </div>\n  </div>\n</div>\n",
+  "exchanges": [
+    {
+      "verb": "get",
+      "template": "https://www.officeholidays.com/ics-clean/{{ extension.values.calendar }}",
+      "headers": {
+        "Accept": "text/calendar"
+      }
+    }
+  ]
+}

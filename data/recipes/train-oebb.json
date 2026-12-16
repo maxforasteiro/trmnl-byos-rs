@@ -1,0 +1,22 @@
+{
+  "name": "train-oebb",
+  "label": "ÖBB Departures",
+  "description": "Departure board for Wien Hbf (bahn.expert / DB departure-board JSON). Edit the exchange URL to change the station.",
+  "kind": "poll",
+  "interval": 15,
+  "unit": "minute",
+  "mode": "text",
+  "tags": [
+    "recipe",
+    "larapaper"
+  ],
+  "fields": [],
+  "template": "<div class=\"{{ extension.css_classes }}\">\n  <div class=\"view view--full\">\n    <div class=\"layout\">\n      <table class=\"table\">\n        <thead>\n          <tr>\n            <th><span class=\"title\">Abfahrt</span></th>\n            <th><span class=\"title\">Aktuell</span></th>\n            <th><span class=\"title\">Zug</span></th>\n            <th><span class=\"title\">Ziel</span></th>\n            <th><span class=\"title\">Steig</span></th>\n          </tr>\n        </thead>\n        <tbody>\n          {% for journey in source_1.departures %}\n          <tr>\n            <td><span class=\"label\">{{ journey.scheduledTime | date: \"%H:%M\" }}</span></td>\n            {% if journey.isCancelled %}\n            <td><span class=\"label label--inverted\">Ausfall</span></td>\n            {% else %}\n            <td><span class=\"label\">{{ journey.time | date: \"%H:%M\" }}</span></td>\n            {% endif %}\n            <td><span class=\"label{% if journey.isCancelled %} gray-out{% endif %}\">{{ journey.train }}</span></td>\n            <td><span class=\"label{% if journey.isCancelled %} gray-out{% endif %}\">{{ journey.destination }}</span></td>\n            <td><span class=\"label{% if journey.isCancelled %} gray-out{% endif %}\">{{ journey.platform }}</span></td>\n          </tr>\n          {% endfor %}\n        </tbody>\n      </table>\n    </div>\n    <div class=\"title_bar\">\n      <span class=\"title\">Wien Hbf</span>\n      <span class=\"instance\">aktualisiert: {{ \"now\" | date: \"%d.%m.%Y %H:%M\" }}</span>\n    </div>\n  </div>\n</div>\n",
+  "exchanges": [
+    {
+      "verb": "get",
+      "template": "https://dbf.finalrewind.org/Wien%20Hbf%20(Bahnsteige%201-2).json?detailed=1&version=3&limit=8&admode=dep&hafas=%C3%96BB&platforms=1%2C2",
+      "headers": {}
+    }
+  ]
+}

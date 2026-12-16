@@ -6,4 +6,5 @@ pub mod fetch;
 pub mod generate;
 pub mod ical;
 pub mod port;
+pub mod recipes;
 pub mod source;

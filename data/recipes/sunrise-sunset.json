@@ -1,0 +1,22 @@
+{
+  "name": "sunrise-sunset",
+  "label": "Sunrise/Sunset",
+  "description": "Sunrise and sunset times from suntracker.me (Vienna).",
+  "kind": "poll",
+  "interval": 12,
+  "unit": "hour",
+  "mode": "text",
+  "tags": [
+    "recipe",
+    "larapaper"
+  ],
+  "fields": [],
+  "template": "<div class=\"{{ extension.css_classes }}\">\n  <div class=\"view view--full\">\n    <div class=\"layout layout--col gap--space-between\">\n      <div class=\"grid\">\n        <div class=\"item col-span-6\">\n          <div class=\"content text--center flex flex--col flex--center-xy\">\n            <span class=\"label label--large font--bold text--center\">Sunrise</span>\n            <span class=\"value value--large text--center font--normal\">{{ source_1.today.sunrise }}</span>\n          </div>\n        </div>\n        <div class=\"item col-span-6\">\n          <div class=\"content text--center flex flex--col flex--center-xy\">\n            <span class=\"label label--large font--bold text--center\">Sunset</span>\n            <span class=\"value value--large text--center font--normal\">{{ source_1.today.sunset }}</span>\n          </div>\n        </div>\n      </div>\n      <div class=\"grid\">\n        <div class=\"item col-span-6\">\n          <div class=\"content text--center flex flex--col flex--center-xy\">\n            <span class=\"label label--large font--bold text--center\">Tomorrow</span>\n            <div class=\"value value--medium text--center font--normal\">\n              <div><span>↑ {{ source_1.tomorrow.sunrise }}</span></div>\n              <div><span>↓ {{ source_1.tomorrow.sunset }}</span></div>\n            </div>\n          </div>\n        </div>\n      </div>\n    </div>\n    <div class=\"title_bar\">\n      <span class=\"title\">Sunrise &amp; Sunset</span>\n    </div>\n  </div>\n</div>\n",
+  "exchanges": [
+    {
+      "verb": "get",
+      "template": "https://suntracker.me/?lat=48.2083&lon=16.3731",
+      "headers": {}
+    }
+  ]
+}

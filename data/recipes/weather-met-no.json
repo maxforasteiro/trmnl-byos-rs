@@ -1,0 +1,24 @@
+{
+  "name": "weather-met-no",
+  "label": "Weather",
+  "description": "Current weather from MET Norway (Vienna). Edit lat/lon in the exchange URL.",
+  "kind": "poll",
+  "interval": 60,
+  "unit": "hour",
+  "mode": "text",
+  "tags": [
+    "recipe",
+    "larapaper"
+  ],
+  "fields": [],
+  "template": "{% assign d = source_1.properties.timeseries[0].data.instant.details %}\n<div class=\"{{ extension.css_classes }}\">\n  <div class=\"view view--full\">\n    <div class=\"layout layout--col gap--space-between\">\n      <div class=\"grid\" style=\"gap: 9px\">\n        <div class=\"row row--center col--span-3 col--end\">\n          <img class=\"weather-image\" style=\"max-height: 150px; margin: auto\" src=\"https://trmnl.com/images/plugins/weather/wi-thermometer.svg\" />\n        </div>\n        <div class=\"col col--span-3 col--center\">\n          <div class=\"item\">\n            <div class=\"meta\"></div>\n            <div class=\"justify-center\">\n              <span class=\"value value--xxlarge\" data-fit-value=\"true\">{{ d.air_temperature | default: \"N/A\" }}</span>\n              <span class=\"label\">Temperature</span>\n            </div>\n          </div>\n        </div>\n        <div class=\"col col--span-3 col--end gap--medium\">\n          <div class=\"item\">\n            <div class=\"meta\"></div>\n            <div class=\"icon\"></div>\n            <div class=\"content\">\n              <span class=\"value value--small\">{{ d.wind_speed | default: \"N/A\" }}</span>\n              <span class=\"label\">Wind Speed (m/s)</span>\n            </div>\n          </div>\n          <div class=\"item\">\n            <div class=\"meta\"></div>\n            <div class=\"icon\"></div>\n            <div class=\"content\">\n              <span class=\"value value--small\">{{ d.relative_humidity | default: \"N/A\" }}%</span>\n              <span class=\"label\">Humidity</span>\n            </div>\n          </div>\n          <div class=\"item\">\n            <div class=\"meta\"></div>\n            <div class=\"icon\"></div>\n            <div class=\"content\">\n              <span class=\"value value--xsmall\">{{ source_1.properties.timeseries[0].data.next_1_hours.summary.symbol_code | default: \"N/A\" | replace: \"_\", \" \" | capitalize }}</span>\n              <span class=\"label\">Right Now</span>\n            </div>\n          </div>\n        </div>\n      </div>\n    </div>\n    <div class=\"title_bar\">\n      <span class=\"title\">Weather Vienna</span>\n      <span class=\"instance\">updated: {{ \"now\" | date: \"%b %-d, %H:%M\" }}</span>\n    </div>\n  </div>\n</div>\n",
+  "exchanges": [
+    {
+      "verb": "get",
+      "template": "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=48.2083&lon=16.3731",
+      "headers": {
+        "User-Agent": "trmnl-byos-rs"
+      }
+    }
+  ]
+}

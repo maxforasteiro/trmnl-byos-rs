@@ -20,7 +20,7 @@ use super::{
     page::*,
 };
 use crate::{
-    extensions::{exchange, generate},
+    extensions::{exchange, generate, recipes},
     jobs::{kind, scheduler},
     models::{Attrs, attrs, device::Device, extension::Extension, extension_device::ExtensionDevice, extension_exchange::ExtensionExchange, extension_model::ExtensionModel, model::Model},
     state::AppState,
@@ -35,6 +35,7 @@ pub fn router() -> Router<AppState> {
         .route("/extensions", get(index).post(create))
         .route("/extensions/new", get(new))
         .route("/extensions/import", post(import))
+        .route("/extensions/recipes", post(install_recipes))
         .route("/extensions/gallery", get(gallery::index).post(gallery::import))
         .route("/extensions/gallery/{id}", get(gallery::show))
         .route("/extensions/catalog", get(catalog::index).post(catalog::install))
@@ -78,7 +79,10 @@ async fn index_body(c: &Ctx, query: &str) -> sqlx::Result<String> {
             card(e.id, "extension", &inner)
         })
         .collect();
-    let gallery = r#"<a class="bit-button-accept" href="/extensions/catalog">Catalog</a><a class="bit-button-accept" href="/extensions/gallery">Gallery</a>"#;
+    let gallery = format!(
+        r#"<a class="bit-button-accept" href="/extensions/catalog">Catalog</a><a class="bit-button-accept" href="/extensions/gallery">Gallery</a><form action="/extensions/recipes" method="post" class="bit-form">{}<button type="submit" class="bit-button-accept">Built-in recipes</button></form>"#,
+        c.csrf_field()
+    );
     let import = popover_trigger(Some("import"), "import", "upload", 25, 25);
     let form = format!(
         r#"<form action="/extensions/import" method="post" enctype="multipart/form-data" class="bit-form" hx-post="/extensions/import" hx-encoding="multipart/form-data" hx-trigger="change" hx-target=".site-body" hx-select=".site-body">{}<p>Please attach a zip file to import a previously exported extension into your collection.</p><input type="file" id="extension_attachment" name="extension[attachment]" class="value" accept="application/zip"></form>"#,
@@ -87,7 +91,7 @@ async fn index_body(c: &Ctx, query: &str) -> sqlx::Result<String> {
     Ok(index_page(Index {
         class: "page-extensions",
         title: "Extensions",
-        actions: search_gallery("/extensions", query) + gallery + &import + &action_new("/extensions/new"),
+        actions: search_gallery("/extensions", query) + &gallery + &import + &action_new("/extensions/new"),
         cards,
         empty: "No extensions found.",
         tips: TIPS,
@@ -702,6 +706,15 @@ async fn import(w: Web, p: Params) -> R {
         Ok(()) => Ok(c.redirect_notice("/extensions", "Extension imported!")),
         Err(m) => Ok(c.redirect_alert("/extensions", m)),
     }
+}
+
+async fn install_recipes(w: Web) -> R {
+    let c = w.0;
+    let created = recipes::seed(&c.state.db).await?;
+    for ext in &created {
+        scheduler::sync_extension(&c.state.db, ext, None).await?;
+    }
+    Ok(c.redirect_notice("/extensions", format!("Installed {} built-in recipes.", created.len())))
 }
 
 // ---- build / sources / sensors / preview ----

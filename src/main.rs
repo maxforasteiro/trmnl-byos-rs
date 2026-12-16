@@ -12,6 +12,13 @@ async fn main() -> Result<()> {
         db::seed_embedded(&pool).await?;
     }
 
+    if config.seed_example_recipes {
+        let n = trmnl_byos::extensions::recipes::seed(&pool).await?.len();
+        if n > 0 {
+            tracing::info!("seeded {n} built-in recipes");
+        }
+    }
+
     if config.chrome_url.is_none() {
         let dir = std::env::var("VENDOR_ROOT").map(Into::into).unwrap_or_else(|_| config.public_root.join("vendor"));
         trmnl_byos::render::vendor::enable(dir.clone());
@@ -29,6 +36,12 @@ async fn main() -> Result<()> {
     {
         let n = trmnl_byos::render::importer::import(&AppState::new(pool, config), std::path::Path::new(dir)).await?;
         println!("imported {n} screens");
+        return Ok(());
+    }
+    if let [_, cmd] = &std::env::args().collect::<Vec<_>>()[..]
+        && cmd == "seed-recipes"
+    {
+        println!("seeded {} built-in recipes", trmnl_byos::extensions::recipes::seed(&pool).await?.len());
         return Ok(());
     }
     let state = AppState::new(pool, config);

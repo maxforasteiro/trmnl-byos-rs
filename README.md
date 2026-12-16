@@ -20,7 +20,7 @@ Infra: `DATABASE_URL` (default `sqlite://terminus.db?mode=rwc`), `PORT` (2300) o
 Terminus settings (same names/defaults as Ruby, see `docs/spec/data.md` §4): `ALLOWED_URIS`, `API_ACCESS_TOKEN_PERIOD`,
 `APP_SECRET` (>= 64 chars; random per boot if unset, so sessions/JWTs die on restart), `API_URI`, `FERRUM_DEFAULT_TIMEOUT`,
 `FERRUM_PROCESS_TIMEOUT`, `FONTS_ROOT`, `GIT_LATEST_SHA`, `GIT_TAG`, `FIRMWARE_SYNCHRONIZER`, `FONT_SYNCHRONIZER`,
-`MODEL_SYNCHRONIZER`, `HTTP_TIMEOUT_{CONNECT,READ,WRITE}`, `RACK_ATTACK_ALLOWED_SUBNETS`, `SENSORS_PATH`,
+`MODEL_SYNCHRONIZER`, `SEED_EXAMPLE_RECIPES` (built-in recipes at boot; `trmnl-byos seed-recipes`), `HTTP_TIMEOUT_{CONNECT,READ,WRITE}`, `RACK_ATTACK_ALLOWED_SUBNETS`, `SENSORS_PATH`,
 `SESSION_INACTIVITY_LIMIT`, `SESSION_LIFETIME_LIMIT`, `SESSION_EXPIRATION_ENABLED`. `KEYVALUE_URL` is intentionally unused.
 
 Logging: `RUST_LOG` (default `info,sqlx=warn`).
