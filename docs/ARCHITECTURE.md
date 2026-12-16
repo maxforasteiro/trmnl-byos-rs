@@ -45,7 +45,7 @@ Do not add `mod` lines to another owner's `mod.rs` for your own files: add submo
 - Refresh-token flow (`POST /api/jwt`, `user_jwt_refresh_key`) and login/logout/register routes: API/web agents (helpers exist in `auth.rs`, `models/user_auth.rs`).
 - Rack::Attack equivalents (rate limit, UA blocklist) are not implemented: add as tower layers in `lib.rs::app` (coordinate with foundation).
 - Firmware rows need a downloaded file: seed only covers palettes + models (`data/firmware.json` is embedded as `db::FIRMWARE` for the sync job).
-- `Extension::to_cron` is an approximation of Ruby's Croner mapping (week interval > 1 ignored). Cron is evaluated in UTC.
+- `Extension::to_cron` mirrors Ruby `Croner` (calendar-aligned `*/N`); cron runs in server-local time (`TZ`).
 - Static serving (`/uploads`, `/fonts`, `/assets`) is not wired: web agent mounts `tower_http::services::ServeDir` on `config.public_root`.
 
 ## Render module API (`src/render`, render agent)
