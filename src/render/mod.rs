@@ -7,6 +7,7 @@ pub mod image;
 pub mod importer;
 pub mod layout;
 pub mod liquid;
+pub mod mashup;
 pub mod mold;
 pub mod sanitize;
 pub mod storage;

@@ -74,7 +74,26 @@ fn merge(ctx: &mut Value, extra: Map<String, Value>) {
 }
 
 /// Rendered, sanitized template for the extension kind (Ruby `Generators::*`).
-pub async fn generate(state: &AppState, ext: &Extension, mut ctx: Value) -> Result<String> {
+pub async fn generate(state: &AppState, ext: &Extension, ctx: Value) -> Result<String> {
+    generate_sized(state, ext, ctx, "full").await
+}
+
+/// Markup for a layout size (larapaper `Plugin::getMarkupForSize`): `template_shared` + `template_<size>`, falling
+/// back to `template` when the size has none. `None` when both are blank.
+pub fn markup_for_size(ext: &Extension, size: &str) -> Option<String> {
+    let sized = match size {
+        "half_horizontal" => ext.template_half_horizontal.as_deref(),
+        "half_vertical" => ext.template_half_vertical.as_deref(),
+        "quadrant" => ext.template_quadrant.as_deref(),
+        _ => None,
+    };
+    let parts: Vec<&str> = [ext.template_shared.as_deref(), sized.filter(|t| !t.is_empty()).or(ext.template.as_deref())].into_iter().flatten().filter(|t| !t.is_empty()).collect();
+    (!parts.is_empty()).then(|| parts.join("\n"))
+}
+
+/// [`generate`] for a mashup slot size (`full|half_horizontal|half_vertical|quadrant`); adds `size` to the context.
+pub async fn generate_sized(state: &AppState, ext: &Extension, mut ctx: Value, size: &str) -> Result<String> {
+    merge(&mut ctx, Map::from_iter([("size".to_owned(), json!(size))]));
     match ext.kind.as_str() {
         "poll" => {
             for ex in exchange::for_extension(state, ext.id).await? {
@@ -98,8 +117,8 @@ pub async fn generate(state: &AppState, ext: &Extension, mut ctx: Value) -> Resu
         }
         other => return Err(Permanent(format!("Unsupported extension kind: {other}.")).into()),
     }
-    let template = ext.template.as_deref().filter(|t| !t.is_empty()).unwrap_or(DEFAULT_TEMPLATE);
-    Ok(port::sanitize(&port::render_template(template, &ctx)?))
+    let template = markup_for_size(ext, size).unwrap_or_else(|| DEFAULT_TEMPLATE.to_owned());
+    Ok(port::sanitize(&port::render_template(&template, &ctx)?))
 }
 
 /// `TRMNL_SKIP_DISPLAY` (larapaper `RenderPluginImage`): payload flag `true` (webhook payload or any polled source) or a script setting `window.TRMNL_SKIP_DISPLAY = true`.

@@ -31,6 +31,11 @@ pub struct Extension {
     pub mode: String,
     /// Public uuid of `/api/webhooks/{token}`; assigned by a DB trigger.
     pub webhook_token: Option<String>,
+    /// Per-size markup for mashup slots; each falls back to `template`. `template_shared` is prepended to all sizes.
+    pub template_half_horizontal: Option<String>,
+    pub template_half_vertical: Option<String>,
+    pub template_quadrant: Option<String>,
+    pub template_shared: Option<String>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }
@@ -54,6 +59,10 @@ impl Table for Extension {
         "last_day_of_month",
         "start_at",
         "mode",
+        "template_half_horizontal",
+        "template_half_vertical",
+        "template_quadrant",
+        "template_shared",
         "created_at",
         "updated_at",
     ];

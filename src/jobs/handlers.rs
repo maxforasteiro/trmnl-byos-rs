@@ -76,6 +76,7 @@ async fn extension_screen(state: &AppState, ext: Option<i64>, model: Option<i64>
             tracing::error!("{e}");
             Ok(())
         }
+        Ok(()) => crate::render::mashup::rerender_for_extension(state, ext).await,
         other => other,
     }
 }

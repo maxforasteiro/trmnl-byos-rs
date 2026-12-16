@@ -45,6 +45,8 @@ pub struct Device {
     pub commanded_at: Option<NaiveDateTime>,
     pub setup_at: Option<NaiveDateTime>,
     pub paused_at: Option<NaiveDateTime>,
+    /// TRMNL interface scale (`screen--scale-<v>`): xxsmall..xxlarge.
+    pub scale_level: Option<String>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }
@@ -84,6 +86,7 @@ impl Table for Device {
         "commanded_at",
         "setup_at",
         "paused_at",
+        "scale_level",
         "created_at",
         "updated_at",
     ];
