@@ -24,6 +24,13 @@ async fn main() -> Result<()> {
     }
 
     let bind = config.bind.clone();
+    if let [_, cmd, dir] = &std::env::args().collect::<Vec<_>>()[..]
+        && cmd == "import"
+    {
+        let n = trmnl_byos::render::importer::import(&AppState::new(pool, config), std::path::Path::new(dir)).await?;
+        println!("imported {n} screens");
+        return Ok(());
+    }
     let state = AppState::new(pool, config);
     let _workers = jobs::start(state.clone()).await?;
 

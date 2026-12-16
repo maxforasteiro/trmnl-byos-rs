@@ -190,7 +190,8 @@ async fn run_command(state: &AppState, device: &Device, command: &str, at: Naive
         },
         "screen_wipe" => {
             Device::update(&state.db, device.id, &attrs(json!({ "command": "screen_forward" }))).await?;
-            Ok(Ok(Shown { name_with_timestamp: Some("screen_wiper.png".into()), name: Some("screen_wiper.png".into()), path: Some("/assets/screen_wiper.png".into()) }))
+            let faux = crate::render::faux::Faux::wiper();
+            Ok(Ok(Shown { name_with_timestamp: Some(faux.name.clone()), name: Some(faux.name.clone()), path: Some(faux.image_uri()) }))
         }
         "sleep" => sleep_pause_or_forward(state, &device, at).await,
         other => Ok(Err(format!("Invalid device command: {other}. Please check your device's settings."))),

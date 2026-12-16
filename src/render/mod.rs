@@ -1,8 +1,10 @@
 //! Screen rendering pipeline: HTML -> Chromium screenshot -> dither/convert -> stored image (docs/spec/jobs.md §3).
 //! Public API is documented in docs/ARCHITECTURE.md ("Render module API").
 pub mod chromium;
+pub mod faux;
 pub mod generators;
 pub mod image;
+pub mod importer;
 pub mod layout;
 pub mod liquid;
 pub mod mold;
