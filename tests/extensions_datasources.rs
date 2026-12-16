@@ -55,3 +55,31 @@ async fn hook_poll(t: &TestApp) -> String {
     let e = Extension::create(t.pool(), &attrs(json!({ "name": "p", "label": "P", "kind": "poll" }))).await.unwrap();
     Extension::find(t.pool(), e.id).await.unwrap().unwrap().webhook_token.unwrap()
 }
+
+#[tokio::test]
+async fn post_body_liquid_and_idx_view() {
+    use axum::{Router, body::Bytes, http::HeaderMap, routing::post};
+    use trmnl_byos::{extensions::exchange, models::extension_exchange::ExtensionExchange};
+    let echo = Router::new().route(
+        "/echo",
+        post(|h: HeaderMap, b: Bytes| async move {
+            let ct = h.get("content-type").unwrap().to_str().unwrap().to_owned();
+            ([("content-type", "application/json")], json!({"ct": ct, "body": String::from_utf8_lossy(&b)}).to_string())
+        }),
+    );
+    let t = TestApp::new().await;
+    let base = serve(echo).await;
+    let e = Extension::create(t.pool(), &attrs(json!({ "name": "p", "label": "Cal", "kind": "poll" }))).await.unwrap();
+    let mk = |headers: Value, body: Value| attrs(json!({ "extension_id": e.id, "verb": "post", "template": format!("{base}/echo {base}/nope"), "headers": headers, "body": body }));
+    let json_ex = ExtensionExchange::create(t.pool(), &mk(json!({}), json!({"label": "{{ extension.label }}"}))).await.unwrap();
+    let form_ex = ExtensionExchange::create(t.pool(), &mk(json!({"Content-Type": "application/x-www-form-urlencoded"}), json!({"q": "{{ extension.label }} x"}))).await.unwrap();
+    exchange::refresh(&t.state, &json_ex).await.unwrap();
+    exchange::refresh(&t.state, &form_ex).await.unwrap();
+    let all = exchange::for_extension(&t.state, e.id).await.unwrap();
+    assert_eq!(all[0].data["source_1"], json!({"ct": "application/json", "body": r#"{"label":"Cal"}"#}));
+    assert_eq!(all[1].data["source_1"], json!({"ct": "application/x-www-form-urlencoded", "body": "q=Cal+x"}));
+    let idx = exchange::idx_view(&all);
+    assert_eq!(idx["IDX_0"]["ct"], "application/json");
+    assert_eq!(idx["IDX_1"], json!({"error": "Failed to fetch data"}));
+    assert_eq!(idx["IDX_3"], json!({"error": "Failed to fetch data"}));
+}

@@ -95,6 +95,22 @@ pub fn parse(mime: &str, body: &[u8]) -> Result<Value, String> {
     }
 }
 
+/// Request body bytes and the Content-Type to infer when the headers lack one: raw strings are sent verbatim
+/// (JSON by default, like larapaper); objects follow an explicit form Content-Type, else JSON.
+fn encode_body(body: &Value, content_type: Option<&str>) -> Option<(Vec<u8>, Option<&'static str>)> {
+    let inferred = |default: &'static str| content_type.is_none().then_some(default);
+    match body {
+        Value::String(s) if !s.is_empty() => Some((s.clone().into_bytes(), inferred("application/json"))),
+        Value::Object(m) if !m.is_empty() && content_type.is_some_and(|c| c.contains("x-www-form-urlencoded")) => {
+            let pairs: Vec<(&String, String)> = m.iter().map(|(k, v)| (k, v.as_str().map_or_else(|| v.to_string(), str::to_owned))).collect();
+            Some((serde_urlencoded::to_string(pairs).ok()?.into_bytes(), None))
+        }
+        Value::Object(m) if !m.is_empty() => Some((serde_json::to_vec(body).ok()?, inferred("application/json"))),
+        Value::Array(a) if !a.is_empty() => Some((serde_json::to_vec(body).ok()?, inferred("application/json"))),
+        _ => None,
+    }
+}
+
 pub async fn fetch(client: &reqwest::Client, req: &Request) -> Result<Value, FetchError> {
     let method = Method::from_str(&req.verb.to_uppercase()).map_err(|_| FetchError::bare(&req.uri, "Unable to make request"))?;
     let mut rb = client.request(method, &req.uri);
@@ -102,9 +118,11 @@ pub async fn fetch(client: &reqwest::Client, req: &Request) -> Result<Value, Fet
         let v = v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string());
         rb = rb.header(k, v);
     }
-    let has_body = req.body.as_object().is_some_and(|m| !m.is_empty()) || req.body.as_array().is_some_and(|a| !a.is_empty());
-    if has_body {
-        rb = rb.json(&req.body);
+    if let Some((payload, inferred)) = encode_body(&req.body, req.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-type")).and_then(|(_, v)| v.as_str())) {
+        if let Some(ct) = inferred {
+            rb = rb.header("content-type", ct);
+        }
+        rb = rb.body(payload);
     }
     let res = rb.send().await.map_err(|e| transport_error(&req.uri, &e))?;
     let status = res.status();
@@ -121,6 +139,16 @@ pub async fn fetch(client: &reqwest::Client, req: &Request) -> Result<Value, Fet
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn body_encoding() {
+        let (b, ct) = encode_body(&json!("a=1"), None).unwrap();
+        assert_eq!((b, ct), (b"a=1".to_vec(), Some("application/json")));
+        assert_eq!(encode_body(&json!("raw"), Some("text/plain")).unwrap().1, None);
+        assert_eq!(encode_body(&json!({"a": "x y", "b": 2}), Some("application/x-www-form-urlencoded")).unwrap().0, b"a=x+y&b=2");
+        assert_eq!(encode_body(&json!({"a": 1}), None).unwrap().0, br#"{"a":1}"#);
+        assert!(encode_body(&json!({}), None).is_none() && encode_body(&json!(""), None).is_none());
+    }
 
     #[test]
     fn dispatch_by_mime() {

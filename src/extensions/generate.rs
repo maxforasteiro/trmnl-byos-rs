@@ -80,7 +80,10 @@ pub async fn generate(state: &AppState, ext: &Extension, mut ctx: Value) -> Resu
             for ex in exchange::for_extension(state, ext.id).await? {
                 exchange::refresh(state, &ex).await?;
             }
-            merge(&mut ctx, exchange::coalesce(&exchange::for_extension(state, ext.id).await?));
+            let exchanges = exchange::for_extension(state, ext.id).await?;
+            let mut sources = exchange::coalesce(&exchanges);
+            sources.insert("data".into(), exchange::idx_view(&exchanges));
+            merge(&mut ctx, sources);
         }
         "static" => merge(&mut ctx, Map::from_iter([("source_1".to_owned(), ext.static_body.0.clone())])),
         "image" => {

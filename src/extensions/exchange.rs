@@ -87,6 +87,27 @@ pub fn coalesce(exchanges: &[ExtensionExchange]) -> Map<String, Value> {
     out
 }
 
+/// larapaper `IDX_n` payload (0-based, across all exchanges): arrays are wrapped as `{"data": [...]}`, failed sources
+/// become `{"error": "Failed to fetch data"}`. One source is unwrapped, several are returned as `{IDX_0, IDX_1, ...}`.
+pub fn idx_view(exchanges: &[ExtensionExchange]) -> Value {
+    let mut out = Map::new();
+    for ex in exchanges {
+        let (data, errors) = (ex.data.0.as_object().cloned().unwrap_or_default(), ex.errors.0.as_object().cloned().unwrap_or_default());
+        let mut keys: Vec<&String> = data.keys().chain(errors.keys()).collect();
+        keys.sort_by_key(|k| first_number(k));
+        keys.dedup();
+        for k in keys {
+            let v = match (errors.get(k), data.get(k)) {
+                (Some(_), _) | (None, None) => json!({ "error": "Failed to fetch data" }),
+                (None, Some(Value::Array(a))) => json!({ "data": a }),
+                (None, Some(v)) => v.clone(),
+            };
+            out.insert(format!("IDX_{}", out.len()), v);
+        }
+    }
+    if out.len() == 1 { out.into_iter().next().map_or(Value::Null, |(_, v)| v) } else { Value::Object(out) }
+}
+
 fn pretty_json(v: &Value) -> String {
     serde_json::to_string_pretty(v).unwrap_or_default()
 }
@@ -135,6 +156,15 @@ mod tests {
     fn coalesce_renumbers_across_exchanges() {
         let out = coalesce(&[ex(json!({"source_1": "a", "source_2": "b"})), ex(json!({"source_1": "c"}))]);
         assert_eq!(Value::Object(out), json!({"source_1": "a", "source_2": "b", "source_3": "c"}));
+    }
+
+    #[test]
+    fn idx_shape() {
+        let mut bad = ex(json!({"source_1": "a"}));
+        bad.errors = Json(json!({"source_2": {"code": 500}}));
+        let v = idx_view(&[bad, ex(json!({"source_1": [1], "source_2": {"k": 1}}))]);
+        assert_eq!(v, json!({"IDX_0": "a", "IDX_1": {"error": "Failed to fetch data"}, "IDX_2": {"data": [1]}, "IDX_3": {"k": 1}}));
+        assert_eq!(idx_view(&[ex(json!({"source_1": [1]}))]), json!({"data": [1]}));
     }
 
     #[test]
