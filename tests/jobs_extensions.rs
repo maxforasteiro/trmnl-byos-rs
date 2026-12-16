@@ -150,13 +150,34 @@ async fn attachment_delete_jobs_remove_files_and_reject_traversal() {
 }
 
 #[tokio::test]
-async fn unimplemented_render_retries_extension_screen() {
-    // Until the render pipeline is wired, a render error must retry (not be swallowed).
-    let t = TestApp::new().await;
+async fn screen_upsert_job_stores_image_source_and_ignores_invalid_attrs() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = app_in(dir.path()).await;
     let model = mk_model(&t).await;
-    let e = Extension::create(t.pool(), &attrs(json!({ "name": "w", "label": "W", "kind": "webhook", "template": "x" }))).await.unwrap();
+    let src = dir.path().join("in.png");
+    image::RgbImage::from_pixel(8, 8, image::Rgb([255, 255, 255])).save(&src).unwrap();
+    let attrs = json!({ "label": "Pic", "name": "pic", "uri": src.to_str().unwrap(), "preprocessed": true });
+    t.state.jobs.enqueue(kind::SCREEN_UPSERT, json!([model.id, attrs])).await.unwrap();
+    t.state.jobs.enqueue(kind::SCREEN_UPSERT, json!([model.id, { "label": "x" }])).await.unwrap();
+    jobs::queue::work_once(&t.state).await.unwrap();
+    jobs::queue::work_once(&t.state).await.unwrap();
+    assert_eq!(t.state.jobs.count("ready").await.unwrap(), 0);
+    let screens = trmnl_byos::models::screen::Screen::all(t.pool()).await.unwrap();
+    assert_eq!(screens.len(), 1);
+    assert_eq!(screens[0].name, "pic");
+}
+
+#[tokio::test]
+async fn extension_screen_job_renders_when_chrome_is_available() {
+    if trmnl_byos::render::chromium::find_binary().is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let t = app_in(dir.path()).await;
+    let model = mk_model(&t).await;
+    let e = Extension::create(t.pool(), &attrs(json!({ "name": "w", "label": "W", "kind": "webhook", "template": "<p>hi</p>" }))).await.unwrap();
     t.state.jobs.enqueue(kind::EXTENSION_SCREEN, json!([e.id, model.id])).await.unwrap();
     jobs::queue::work_once(&t.state).await.unwrap();
-    let (state, attempts): (String, i64) = sqlx::query_as("SELECT state, attempts FROM job").fetch_one(t.pool()).await.unwrap();
-    assert_eq!((state.as_str(), attempts), ("ready", 1));
+    let screens = trmnl_byos::models::screen::Screen::all(t.pool()).await.unwrap();
+    assert_eq!((screens.len(), screens[0].name.as_str()), (1, "extension-w"));
 }
