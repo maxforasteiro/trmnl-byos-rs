@@ -42,8 +42,8 @@ Do not add `mod` lines to another owner's `mod.rs` for your own files: add submo
 
 ## Known gaps / decisions
 
-- Refresh-token flow (`POST /api/jwt`, `user_jwt_refresh_key`) and login/logout/register routes: API/web agents (helpers exist in `auth.rs`, `models/user_auth.rs`).
-- Rack::Attack equivalents (rate limit, UA blocklist) are not implemented: add as tower layers in `lib.rs::app` (coordinate with foundation).
+- JSON login/refresh are in `src/api/jwt.rs` (`POST /api/login`, `POST /api/jwt`; not `/login`, which the web UI owns). Web login/logout/register: web agent.
+- Rack::Attack equivalents live in `src/api/guard.rs` (layer in `lib.rs::app`; client IP from `ConnectInfo` + `X-Forwarded-For`). `Guard` is also injected as a request extension for the login throttle.
 - Firmware rows need a downloaded file: seed only covers palettes + models (`data/firmware.json` is embedded as `db::FIRMWARE` for the sync job).
 - `Extension::to_cron` mirrors Ruby `Croner` (calendar-aligned `*/N`); cron runs in server-local time (`TZ`).
 - Static serving (`/uploads`, `/fonts`, `/assets`) is not wired: web agent mounts `tower_http::services::ServeDir` on `config.public_root`.
