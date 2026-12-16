@@ -12,6 +12,7 @@ use axum::{
     response::IntoResponse,
     routing::get,
 };
+use tower::Layer;
 use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
 
 use crate::state::AppState;
@@ -27,6 +28,7 @@ pub mod firmware;
 pub mod html;
 pub mod layout;
 pub mod models;
+pub mod page;
 pub mod playlists;
 mod popovers_data;
 pub mod screens;
@@ -58,7 +60,7 @@ async fn robots() -> impl IntoResponse {
 pub fn router(state: AppState) -> Router<AppState> {
     let cfg = state.config.clone();
     let hdr = |name: &'static str, v: String| SetResponseHeaderLayer::if_not_present(HeaderName::from_static(name), HeaderValue::from_str(&v).expect("header"));
-    Router::new()
+    let inner: Router = Router::new()
         .merge(dashboard::router())
         .merge(auth_pages::router())
         .merge(devices::router())
@@ -74,10 +76,13 @@ pub fn router(state: AppState) -> Router<AppState> {
         .nest_service("/uploads", ServeDir::new(cfg.public_root.join("uploads")))
         .nest_service("/fonts", ServeDir::new(cfg.fonts_root.clone()))
         .fallback(not_found)
-        .layer(middleware::from_fn_with_state(state, ctx::csrf))
         .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
         .layer(hdr("content-security-policy", csp(&cfg.allowed_uris)))
         .layer(hdr("x-frame-options", "DENY".into()))
         .layer(hdr("x-content-type-options", "nosniff".into()))
         .layer(hdr("x-xss-protection", "1; mode=block".into()))
+        .with_state(state.clone());
+    // The CSRF/`_method` middleware must run before routing so the overridden method picks the handler.
+    let guarded = middleware::from_fn_with_state(state, ctx::csrf).layer(inner);
+    Router::new().fallback_service(guarded)
 }

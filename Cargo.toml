@@ -12,6 +12,7 @@ name = "trmnl-byos"
 path = "src/main.rs"
 
 [dependencies]
+tower = { version = "0.5", features = ["util"] }
 anyhow = "1"
 askama = "0.14"
 axum = { version = "0.8", features = ["macros", "multipart"] }
