@@ -55,10 +55,10 @@ pub async fn sync_models(state: &AppState, base: &str) -> Result<()> {
     Ok(())
 }
 
-/// Ruby `Downloader` rules: https only, exact host allow-list, no redirects, 2xx only.
-pub async fn download(state: &AppState, url: &str, hosts: &[&str]) -> Result<Vec<u8>, String> {
+/// Ruby `Downloader` rules: https only (`allow_http` is for tests), exact host allow-list, no redirects, 2xx only.
+pub async fn download(state: &AppState, url: &str, hosts: &[&str], allow_http: bool) -> Result<Vec<u8>, String> {
     let parsed = reqwest::Url::parse(url).map_err(|e| e.to_string())?;
-    if parsed.scheme() != "https" {
+    if parsed.scheme() != "https" && !(allow_http && parsed.scheme() == "http") {
         return Err("Invalid scheme (use HTTPS)".into());
     }
     if !hosts.is_empty() && !parsed.host_str().is_some_and(|h| hosts.contains(&h)) {
@@ -90,7 +90,7 @@ pub async fn store_file(state: &AppState, bytes: &[u8], ext: &str) -> Result<Str
 }
 
 /// Download every remote firmware release not stored yet. Failures are logged and skipped (Ruby never raises here).
-pub async fn sync_firmware(state: &AppState, base: &str, hosts: &[&str]) -> Result<()> {
+pub async fn sync_firmware(state: &AppState, base: &str, hosts: &[&str], allow_http: bool) -> Result<()> {
     let remote: Vec<RemoteFirmware> = get_list(state, &format!("{base}/firmware")).await?;
     for record in remote {
         let mut conn = state.db.acquire().await?;
@@ -102,7 +102,7 @@ pub async fn sync_firmware(state: &AppState, base: &str, hosts: &[&str]) -> Resu
             continue;
         }
         drop(conn);
-        let bytes = match download(state, &record.url, hosts).await {
+        let bytes = match download(state, &record.url, hosts, allow_http).await {
             Ok(b) => b,
             Err(e) => {
                 tracing::error!(version = %record.latest, url = %record.url, "firmware download failed: {e}");
@@ -122,7 +122,7 @@ pub async fn sync_firmware(state: &AppState, base: &str, hosts: &[&str]) -> Resu
 }
 
 /// Remove unlisted files from `root`, download missing listed ones.
-pub async fn sync_fonts(state: &AppState, root: &Path, base: &str, hosts: &[&str]) -> Result<()> {
+pub async fn sync_fonts(state: &AppState, root: &Path, base: &str, hosts: &[&str], allow_http: bool) -> Result<()> {
     tokio::fs::create_dir_all(root).await?;
     let mut dir = tokio::fs::read_dir(root).await?;
     while let Some(entry) = dir.next_entry().await? {
@@ -135,7 +135,7 @@ pub async fn sync_fonts(state: &AppState, root: &Path, base: &str, hosts: &[&str
         if path.exists() {
             continue;
         }
-        match download(state, &format!("{base}/{name}"), hosts).await {
+        match download(state, &format!("{base}/{name}"), hosts, allow_http).await {
             Ok(bytes) => tokio::fs::write(&path, bytes).await?,
             Err(e) => tracing::error!(font = name, "font download failed: {e}"),
         }

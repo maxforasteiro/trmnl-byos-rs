@@ -22,8 +22,8 @@ pub async fn dispatch(state: &AppState, job: &Job) -> anyhow::Result<()> {
     let args: Value = serde_json::from_str(&job.args)?;
     match job.kind.as_str() {
         kind::SYNC_MODEL if state.config.model_synchronizer => sync::sync_models(state, sync::API_BASE).await,
-        kind::SYNC_FIRMWARE if state.config.firmware_synchronizer => sync::sync_firmware(state, sync::API_BASE, &sync::FIRMWARE_HOSTS).await,
-        kind::SYNC_FONT if state.config.font_synchronizer => sync::sync_fonts(state, &state.config.fonts_root, sync::FONTS_BASE, &sync::FIRMWARE_HOSTS[..1]).await,
+        kind::SYNC_FIRMWARE if state.config.firmware_synchronizer => sync::sync_firmware(state, sync::API_BASE, &sync::FIRMWARE_HOSTS, false).await,
+        kind::SYNC_FONT if state.config.font_synchronizer => sync::sync_fonts(state, &state.config.fonts_root, sync::FONTS_BASE, &sync::FIRMWARE_HOSTS[..1], false).await,
         kind::SYNC_MODEL | kind::SYNC_FIRMWARE | kind::SYNC_FONT => {
             tracing::warn!(kind = %job.kind, "synchronizer disabled");
             Ok(())

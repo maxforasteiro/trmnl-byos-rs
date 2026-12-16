@@ -1,0 +1,162 @@
+mod common;
+
+use axum::{Router, http::StatusCode, routing::get};
+use common::*;
+use serde_json::{Value, json};
+use trmnl_byos::{
+    extensions::{exchange, generate},
+    jobs::{self, kind},
+    models::{
+        attrs,
+        device::Device,
+        extension::Extension,
+        extension_exchange::ExtensionExchange,
+        model::Model,
+    },
+};
+
+async fn mk_model(t: &TestApp) -> Model {
+    Model::create(t.pool(), &attrs(json!({ "name": "og", "label": "OG", "width": 800, "height": 480, "css": { "variables": [["--screen-w", "800px"]] } }))).await.unwrap()
+}
+
+fn upstream() -> Router {
+    Router::new()
+        .route("/data", get(|| async { ([("content-type", "application/json")], r#"{"name":"Ada"}"#) }))
+        .route("/csv", get(|| async { ([("content-type", "text/csv; charset=utf-8")], "a,b\n1,2\n") }))
+        .route("/missing", get(|| async { (StatusCode::NOT_FOUND, [("content-type", "text/plain")], "nope") }))
+        .route("/html", get(|| async { ([("content-type", "text/html")], "<p>") }))
+}
+
+async fn poll_ext(t: &TestApp, base: &str, template: &str, tpl: &str) -> (Extension, ExtensionExchange) {
+    let e = Extension::create(t.pool(), &attrs(json!({ "name": "weather", "label": "Weather", "kind": "poll", "template": tpl }))).await.unwrap();
+    let ex = ExtensionExchange::create(t.pool(), &attrs(json!({ "extension_id": e.id, "template": template.replace("BASE", base) }))).await.unwrap();
+    (e, ex)
+}
+
+#[tokio::test]
+async fn refresh_merges_data_and_rebuilds_errors() {
+    let t = TestApp::new().await;
+    let base = serve(upstream()).await;
+    let (_, ex) = poll_ext(&t, &base, "BASE/data BASE/missing BASE/csv", "").await;
+    exchange::refresh(&t.state, &ex).await.unwrap();
+    let ex = ExtensionExchange::find(t.pool(), ex.id).await.unwrap().unwrap();
+    assert_eq!(ex.data.0, json!({ "source_1": { "name": "Ada" }, "source_3": [{ "a": "1", "b": "2" }] }));
+    assert_eq!(ex.errors["source_2"]["code"], 404);
+    assert_eq!(ex.errors["source_2"]["body"], "nope");
+    assert!(ex.refreshed_at.is_some());
+
+    // stale data of a source is retained when it fails later; errors are rebuilt each time
+    let a = attrs(json!({ "template": format!("{base}/missing") }));
+    ExtensionExchange::update(t.pool(), ex.id, &a).await.unwrap();
+    let ex = ExtensionExchange::find(t.pool(), ex.id).await.unwrap().unwrap();
+    exchange::refresh(&t.state, &ex).await.unwrap();
+    let ex = ExtensionExchange::find(t.pool(), ex.id).await.unwrap().unwrap();
+    assert_eq!(ex.data["source_1"], json!({ "name": "Ada" }));
+    assert_eq!(ex.errors.as_object().unwrap().keys().collect::<Vec<_>>(), ["source_1"]);
+}
+
+#[tokio::test]
+async fn unknown_mime_and_unreachable_host_are_errors_not_failures() {
+    let t = TestApp::new().await;
+    let base = serve(upstream()).await;
+    let (_, ex) = poll_ext(&t, &base, "BASE/html http://127.0.0.1:1/x", "").await;
+    exchange::refresh(&t.state, &ex).await.unwrap();
+    let ex = ExtensionExchange::find(t.pool(), ex.id).await.unwrap().unwrap();
+    assert_eq!(ex.errors["source_1"]["body"], "Unknown MIME Type: text/html.");
+    assert_eq!(ex.errors["source_2"]["body"], "Unable to connect");
+}
+
+#[tokio::test]
+async fn poll_generation_renders_template_with_model_context() {
+    let t = TestApp::new().await;
+    let model = mk_model(&t).await;
+    let base = serve(upstream()).await;
+    let (e, _) = poll_ext(&t, &base, "BASE/data", "<div class=\"{{ extension.css_classes }}\">{{ source_1.name }} {{ extension.label }}</div>").await;
+    let html = generate::build_html(&t.state, &e, Some(model.id), None).await.unwrap();
+    assert!(html.contains("<div class=\"screen screen--og screen--1bit screen--landscape\">Ada Weather</div>"), "{html}");
+    assert!(html.contains("--screen-w: 800px;"));
+}
+
+#[tokio::test]
+async fn static_image_and_webhook_kinds() {
+    let t = TestApp::new().await;
+    let mk = |kind: &str, extra: Value| {
+        let mut a = attrs(json!({ "name": kind, "label": kind, "kind": kind, "template": "{{ source_1.x }}|{{ source_1.url }}|{{ extension.values.city }}" }));
+        a.extend(extra.as_object().unwrap().clone());
+        a
+    };
+    let s = Extension::create(t.pool(), &mk("static", json!({ "static_body": { "x": "hello" }, "fields": [{ "keyname": "city", "default": "Rome" }] }))).await.unwrap();
+    assert_eq!(generate::generate(&t.state, &s, generate::context(&t.state, &s, None, None).await.unwrap()).await.unwrap(), "hello||Rome");
+    let i = Extension::create(t.pool(), &mk("image", json!({ "data": { "values": { "city": "Oslo" } }, "fields": [{ "keyname": "city", "default": "Rome" }] }))).await.unwrap();
+    ExtensionExchange::create(t.pool(), &attrs(json!({ "extension_id": i.id, "template": "https://img.test/a.png" }))).await.unwrap();
+    assert_eq!(generate::generate(&t.state, &i, generate::context(&t.state, &i, None, None).await.unwrap()).await.unwrap(), "|https://img.test/a.png|Oslo");
+    let w = Extension::create(t.pool(), &mk("webhook", json!({}))).await.unwrap();
+    assert_eq!(generate::generate(&t.state, &w, generate::context(&t.state, &w, None, None).await.unwrap()).await.unwrap(), "||");
+    let bad = Extension::create(t.pool(), &mk("secure", json!({}))).await.unwrap();
+    let err = generate::generate(&t.state, &bad, json!({})).await.unwrap_err();
+    assert!(err.downcast_ref::<generate::Permanent>().is_some());
+}
+
+#[tokio::test]
+async fn batch_prefers_devices_over_models() {
+    let t = TestApp::new().await;
+    let model = mk_model(&t).await;
+    let device = Device::create(t.pool(), &attrs(json!({ "label": "d", "model_id": model.id, "mac_address": "AA:00:00:00:00:01", "api_key": "k" }))).await.unwrap();
+    let e = Extension::create_with_models(t.pool(), &attrs(json!({ "name": "x", "label": "X", "kind": "webhook" })), &[model.id]).await.unwrap();
+    t.state.jobs.enqueue(kind::BATCH_EXTENSION, json!([e.id])).await.unwrap();
+    assert!(jobs::queue::work_once(&t.state).await.unwrap());
+    let args: Vec<String> = sqlx::query_scalar("SELECT args FROM job WHERE kind = 'extension_screen'").fetch_all(t.pool()).await.unwrap();
+    assert_eq!(args, [json!([e.id, model.id]).to_string()]);
+
+    sqlx::query("DELETE FROM job").execute(t.pool()).await.unwrap();
+    Extension::update_with_devices(t.pool(), e.id, &attrs(json!({})), &[device.id]).await.unwrap();
+    t.state.jobs.enqueue(kind::BATCH_EXTENSION, json!([e.id])).await.unwrap();
+    jobs::queue::work_once(&t.state).await.unwrap();
+    let args: Vec<String> = sqlx::query_scalar("SELECT args FROM job WHERE kind = 'extension_screen'").fetch_all(t.pool()).await.unwrap();
+    assert_eq!(args, [json!([e.id, null, device.id]).to_string()]);
+}
+
+#[tokio::test]
+async fn missing_records_are_logged_not_retried() {
+    let t = TestApp::new().await;
+    for (k, a) in [(kind::BATCH_EXTENSION, json!([99])), (kind::EXTENSION_SCREEN, json!([99, 1])), (kind::EXCHANGE_REFRESH, json!([99]))] {
+        t.state.jobs.enqueue(k, a).await.unwrap();
+        jobs::queue::work_once(&t.state).await.unwrap();
+    }
+    assert_eq!(t.state.jobs.count("ready").await.unwrap(), 0);
+    assert_eq!(t.state.jobs.count("dead").await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn attachment_delete_jobs_remove_files_and_reject_traversal() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = app_in(dir.path()).await;
+    let up = dir.path().join("public/uploads");
+    std::fs::create_dir_all(up.join("cache")).unwrap();
+    std::fs::write(up.join("abc.png"), "x").unwrap();
+    std::fs::write(up.join("cache/def.png"), "x").unwrap();
+    t.state.jobs.enqueue(kind::STORE_DELETE, json!(["abc.png"])).await.unwrap();
+    t.state.jobs.enqueue(kind::CACHE_DELETE, json!(["def.png"])).await.unwrap();
+    t.state.jobs.enqueue(kind::STORE_DELETE, json!(["missing.png"])).await.unwrap();
+    for _ in 0..3 {
+        jobs::queue::work_once(&t.state).await.unwrap();
+    }
+    assert!(!up.join("abc.png").exists() && !up.join("cache/def.png").exists());
+    assert_eq!(t.state.jobs.count("ready").await.unwrap(), 0);
+
+    t.state.jobs.enqueue(kind::STORE_DELETE, json!(["../outside"])).await.unwrap();
+    jobs::queue::work_once(&t.state).await.unwrap();
+    assert_eq!(t.state.jobs.count("ready").await.unwrap(), 1, "invalid id fails and is retried later");
+}
+
+#[tokio::test]
+async fn unimplemented_render_retries_extension_screen() {
+    // Until the render pipeline is wired, a render error must retry (not be swallowed).
+    let t = TestApp::new().await;
+    let model = mk_model(&t).await;
+    let e = Extension::create(t.pool(), &attrs(json!({ "name": "w", "label": "W", "kind": "webhook", "template": "x" }))).await.unwrap();
+    t.state.jobs.enqueue(kind::EXTENSION_SCREEN, json!([e.id, model.id])).await.unwrap();
+    jobs::queue::work_once(&t.state).await.unwrap();
+    let (state, attempts): (String, i64) = sqlx::query_as("SELECT state, attempts FROM job").fetch_one(t.pool()).await.unwrap();
+    assert_eq!((state.as_str(), attempts), ("ready", 1));
+}

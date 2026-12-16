@@ -65,3 +65,22 @@ pub async fn body_json(res: Response<Body>) -> Value {
 pub fn assert_status(res: &Response<Body>, status: StatusCode) {
     assert_eq!(res.status(), status);
 }
+
+/// Serve `router` on an ephemeral localhost port; returns `http://127.0.0.1:<port>`.
+pub async fn serve(router: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    format!("http://{addr}")
+}
+
+/// `TestApp` whose `public_root`, `fonts_root` and `sensors_path` live in `dir`.
+pub async fn app_in(dir: &std::path::Path) -> TestApp {
+    let pool = db::memory().await.expect("memory db");
+    let mut config = Config::for_test();
+    config.public_root = dir.join("public");
+    config.fonts_root = dir.join("fonts");
+    config.sensors_path = dir.join("sensors.json");
+    let state = AppState::new(pool, config);
+    TestApp { router: app(state.clone()), state }
+}
