@@ -18,7 +18,7 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/up", get(up))
         .merge(api::router())
-        .merge(web::router())
+        .merge(web::router(state.clone()))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
