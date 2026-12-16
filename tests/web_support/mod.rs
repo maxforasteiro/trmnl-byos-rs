@@ -46,7 +46,10 @@ pub async fn app_state(seeded: bool) -> AppState {
     if seeded {
         db::seed_embedded(&pool).await.expect("seed");
     }
-    AppState::new(pool, Config::for_test())
+    let mut config = Config::for_test();
+    // Renders fail fast (nothing listens here) instead of launching a local Chrome.
+    config.chrome_url = Some("http://127.0.0.1:1".into());
+    AppState::new(pool, config)
 }
 
 impl Browser {
