@@ -47,3 +47,17 @@ Do not add `mod` lines to another owner's `mod.rs` for your own files: add submo
 - Firmware rows need a downloaded file: seed only covers palettes + models (`data/firmware.json` is embedded as `db::FIRMWARE` for the sync job).
 - `Extension::to_cron` is an approximation of Ruby's Croner mapping (week interval > 1 ignored). Cron is evaluated in UTC.
 - Static serving (`/uploads`, `/fonts`, `/assets`) is not wired: web agent mounts `tower_http::services::ServeDir` on `config.public_root`.
+
+## Render module API (`src/render`, render agent)
+All fns are plain async/sync Rust; no router. Errors are `anyhow::Error` (jobs map them to retries) unless noted.
+- `render::render_screen(&AppState, RenderRequest) -> anyhow::Result<Screen>`: mold build (model from `model_id` or the device's model),
+  HTML/Unprocessed/Preprocessed pipeline, store file, **upsert on `(name, model_id)`**, delete replaced file. `RenderRequest { model_id, device_id,
+  extension_id, template_id, name, label, kind, mode, source: Source }`; `Source::{Html(String), Image{location, preprocessed}}` (`location` = path or http(s) URL).
+  `RenderRequest::html(name,label,html)` / `::image(..)` / `..Default::default()` helpers.
+- `render::render_screen_cached(&AppState, RenderRequest)`: Ruby `Screens::Creator` (welcome/sleep/identify): returns existing screen for `(device_id, model_id, kind)` else renders and inserts.
+- `render::delete_screen(&AppState, screen_id)`: deletes row and image file. `render::store_upload(&AppState, screen_id, bytes, filename)`: validate (png/bmp by magic), promote to store, replace screen image (old file deleted via `store_delete` job in 60 s).
+- `render::storage`: `put(root, bytes, ext) -> id`, `path(root, id)`, `delete(root, id)`; layout `<public_root>/uploads/<hex32>.<ext>`, cache in `uploads/cache/`.
+- `render::liquid::render(template, &serde_json::Value) -> Result<String>` (all trmnl filters + `{% template %}` tag); `render::sanitize::sanitize(html) -> String`;
+  `render::layout::extension_document(content, screen_variables) -> String` (Ruby `extension.html.erb` wrapper).
+- `render::image`: `convert(png_bytes, &Mold) -> Result<Vec<u8>>`, `write_png`, `write_bmp3`, dither fns.
+- Chromium: `render::chromium::screenshot(&Config, html, width, height) -> Result<Vec<u8>>` (headless Chrome CLI; honours `CHROME_BIN` env, else probes common paths).
