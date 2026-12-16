@@ -1,0 +1,76 @@
+mod web_support;
+
+use axum::http::StatusCode;
+use web_support::*;
+
+async fn screen(b: &Browser, name: &str) -> i64 {
+    let mid: i64 = sqlx::query_scalar("SELECT id FROM model ORDER BY label LIMIT 1").fetch_one(&b.state.db).await.unwrap();
+    sqlx::query_scalar("INSERT INTO screen (model_id, label, name) VALUES (?, ?, ?) RETURNING id").bind(mid).bind(name.to_uppercase()).bind(name).fetch_one(&b.state.db).await.unwrap()
+}
+
+#[tokio::test]
+async fn playlists_flow() {
+    let mut b = Browser::logged_in().await;
+    assert!(b.get("/playlists").await.contains("No playlists found."));
+    assert!(b.get("/playlists/new").await.contains("Automatically advance screen"));
+    let r = b.post("/playlists", &[("playlist[label]", ""), ("playlist[name]", "p"), ("playlist[mode]", "automatic")]).await;
+    assert!(r.contains("must be filled"));
+    let r = b.htmx_post("/playlists", &[("playlist[label]", "Main"), ("playlist[name]", "main"), ("playlist[mode]", "manual")]).await;
+    assert!(r.body.starts_with("<title>Playlists | Terminus</title>") && r.contains("Main") && r.contains("Manual"));
+    let r = b.post("/playlists", &[("playlist[label]", "Main"), ("playlist[name]", "main"), ("playlist[mode]", "manual")]).await;
+    assert!(r.contains("Name must be unique") || r.contains("must be unique"), "{}", msgs(&r.body));
+    let pid: i64 = sqlx::query_scalar("SELECT id FROM playlist WHERE name='main'").fetch_one(&b.state.db).await.unwrap();
+
+    // items
+    let (s1, s2) = (screen(&b, "one").await, screen(&b, "two").await);
+    let r = b.get(&format!("/playlists/{pid}/items/new")).await;
+    assert!(r.contains("playlist_item[screen_id]") && r.contains("data-remove"));
+    let r = b.htmx_post(&format!("/playlists/{pid}/items"), &[("playlist_item[screen_id]", &s1.to_string())]).await;
+    assert!(r.contains(r#"<div class="item">"#));
+    b.post(&format!("/playlists/{pid}/items"), &[("playlist_item[screen_id]", &s2.to_string())]).await;
+    let positions: Vec<i64> = sqlx::query_scalar("SELECT position FROM playlist_item ORDER BY position").fetch_all(&b.state.db).await.unwrap();
+    assert_eq!(positions, vec![1, 2]);
+    let cur: Option<i64> = sqlx::query_scalar("SELECT current_item_id FROM playlist WHERE id = ?").bind(pid).fetch_one(&b.state.db).await.unwrap();
+    assert!(cur.is_some());
+    assert!(b.get(&format!("/playlists/{pid}/items")).await.contains("Add Item"));
+    let item: i64 = sqlx::query_scalar("SELECT id FROM playlist_item ORDER BY position LIMIT 1").fetch_one(&b.state.db).await.unwrap();
+    assert!(b.get(&format!("/playlists/{pid}/items/{item}/edit")).await.contains("hx-put"));
+    let r = b.put(&format!("/playlists/{pid}/items/{item}"), &[("playlist_item[screen_id]", &s2.to_string())]).await;
+    assert!(r.contains("item"));
+
+    assert!(b.get(&format!("/playlists/{pid}")).await.contains("Current Screen"));
+    assert!(b.get(&format!("/playlists/{pid}/edit")).await.contains(&format!("hx-get=\"/playlists/{pid}/items\"")));
+
+    // slideshow is circular and touches manual playlists
+    let r = b.get(&format!("/playlists/{pid}/screens/{s2}")).await;
+    assert!(r.contains("2 of 2") || r.contains("1 of 2"));
+    assert!(r.contains(r#"data-direction="forward""#) && r.contains("BracketRight"));
+
+    // mirror
+    let did: i64 = sqlx::query_scalar("INSERT INTO device (label, mac_address, api_key, model_id) VALUES ('D', 'AA:BB:CC:DD:EE:01', 'k', (SELECT id FROM model LIMIT 1)) RETURNING id").fetch_one(&b.state.db).await.unwrap();
+    assert!(b.get(&format!("/playlists/{pid}/mirror/edit")).await.contains("mirror[device_ids][]"));
+    let r = b.htmx_put(&format!("/playlists/{pid}/mirror"), &[("mirror[device_ids][]", &did.to_string())]).await;
+    assert_eq!(r.headers.get("hx-push-url").unwrap(), &format!("/playlists/{pid}"));
+    let dp: Option<i64> = sqlx::query_scalar("SELECT playlist_id FROM device WHERE id = ?").bind(did).fetch_one(&b.state.db).await.unwrap();
+    assert_eq!(dp, Some(pid));
+    b.put(&format!("/playlists/{pid}/mirror"), &[]).await;
+    let dp: Option<i64> = sqlx::query_scalar("SELECT playlist_id FROM device WHERE id = ?").bind(did).fetch_one(&b.state.db).await.unwrap();
+    assert_eq!(dp, None);
+
+    // clone
+    assert!(b.get(&format!("/playlists/{pid}/clone/new")).await.contains("Main Clone"));
+    let r = b.post(&format!("/playlists/{pid}/clone"), &[("playlist[label]", "Main"), ("playlist[name]", "main"), ("playlist[mode]", "manual")]).await;
+    assert!(r.contains("must be unique"));
+    let r = b.post(&format!("/playlists/{pid}/clone"), &[("playlist[label]", "Copy"), ("playlist[name]", "copy"), ("playlist[mode]", "manual")]).await;
+    assert_eq!(r.location(), "/playlists");
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM playlist_item WHERE playlist_id = (SELECT id FROM playlist WHERE name='copy')").fetch_one(&b.state.db).await.unwrap();
+    assert_eq!(n, 2);
+
+    let r = b.delete(&format!("/playlists/{pid}/items/{item}")).await;
+    assert_eq!((r.status, r.body.as_str()), (StatusCode::OK, ""));
+    let r = b.delete(&format!("/playlists/{pid}")).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(b.get(&format!("/playlists/{pid}")).await.status, StatusCode::NOT_FOUND);
+    let copy: i64 = sqlx::query_scalar("SELECT id FROM playlist WHERE name='copy'").fetch_one(&b.state.db).await.unwrap();
+    assert!(b.get(&format!("/playlists/{copy}/screens")).await.contains("htmx-slide"));
+}
