@@ -1,7 +1,7 @@
 //! iCalendar (`text/calendar`) parser producing Ruby `Icalendar::Parser#parse.map(&:to_h)`-shaped hashes, plus
 //! event alarms (`VALARM`), ISO-8601 durations, `TZID` aware dates and the calendar `VTIMEZONE`.
 
-use chrono::{NaiveDate, NaiveDateTime, TimeZone};
+use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc, Weekday};
 use serde_json::{Value, json};
 
 struct Prop {
@@ -210,6 +210,212 @@ fn event_to_h(props: &[Prop], alarms: &[Vec<Prop>]) -> Value {
     })
 }
 
+const WINDOW_BACK_DAYS: i64 = 7;
+const WINDOW_AHEAD_DAYS: i64 = 45;
+/// Hard stop for the day-by-day scan (about 110 years from DTSTART) and for emitted occurrences per event.
+const MAX_SCAN_DAYS: i64 = 40_000;
+const MAX_OCCURRENCES: usize = 1_000;
+
+/// DTSTART/EXDATE/RDATE/UNTIL value as a local wall-clock time plus the zone it is read in.
+fn local_parts(p: &Prop, v: &str) -> Option<(NaiveDateTime, Option<chrono_tz::Tz>, bool)> {
+    let v = v.trim();
+    let utc = v.ends_with('Z');
+    let v = v.trim_end_matches('Z');
+    let date_only = v.len() == 8;
+    let d = if date_only { NaiveDate::parse_from_str(v, "%Y%m%d").ok()?.and_hms_opt(0, 0, 0)? } else { NaiveDateTime::parse_from_str(v, "%Y%m%dT%H%M%S").ok()? };
+    let tz = (!utc && !date_only).then(|| p.param("TZID").and_then(|z| z.parse::<chrono_tz::Tz>().ok())).flatten();
+    Some((d, tz, date_only))
+}
+
+fn to_instant(d: NaiveDateTime, tz: Option<chrono_tz::Tz>) -> Option<DateTime<FixedOffset>> {
+    match tz {
+        Some(tz) => tz.from_local_datetime(&d).earliest().map(|l| l.fixed_offset()),
+        None => Some(d.and_utc().fixed_offset()),
+    }
+}
+
+fn weekday_of(code: &str) -> Option<Weekday> {
+    Some(match code {
+        "MO" => Weekday::Mon,
+        "TU" => Weekday::Tue,
+        "WE" => Weekday::Wed,
+        "TH" => Weekday::Thu,
+        "FR" => Weekday::Fri,
+        "SA" => Weekday::Sat,
+        "SU" => Weekday::Sun,
+        _ => return None,
+    })
+}
+
+fn days_in_month(d: NaiveDate) -> u32 {
+    let (y, m) = if d.month() == 12 { (d.year() + 1, 1) } else { (d.year(), d.month() + 1) };
+    NaiveDate::from_ymd_opt(y, m, 1).and_then(|n| n.pred_opt()).map_or(31, |l| l.day())
+}
+
+struct Rule {
+    freq: String,
+    interval: i64,
+    count: Option<usize>,
+    until: Option<DateTime<FixedOffset>>,
+    by_day: Vec<(Option<i32>, Weekday)>,
+    by_month_day: Vec<i32>,
+    by_month: Vec<u32>,
+}
+
+impl Rule {
+    /// `None` when the rule is invalid or uses parts this expander does not implement (BYSETPOS, BYWEEKNO, ...).
+    fn parse(v: &str, tz: Option<chrono_tz::Tz>) -> Option<Rule> {
+        let mut r = Rule { freq: String::new(), interval: 1, count: None, until: None, by_day: vec![], by_month_day: vec![], by_month: vec![] };
+        for (k, v) in v.split(';').filter_map(|kv| kv.split_once('=')) {
+            let list = || v.split(',');
+            match k.to_ascii_uppercase().as_str() {
+                "FREQ" => r.freq = v.to_ascii_uppercase(),
+                "INTERVAL" => r.interval = v.parse().ok().filter(|n| *n > 0)?,
+                "COUNT" => r.count = Some(v.parse().ok()?),
+                "UNTIL" => {
+                    let fake = Prop { name: "UNTIL".into(), params: vec![], value: String::new() };
+                    let (d, _, date_only) = local_parts(&fake, v)?;
+                    let end = if v.ends_with('Z') { to_instant(d, None)? } else { to_instant(if date_only { d + Duration::days(1) - Duration::seconds(1) } else { d }, tz)? };
+                    r.until = Some(end);
+                }
+                "BYDAY" => {
+                    for t in list() {
+                        let (n, code) = t.split_at(t.len().checked_sub(2)?);
+                        r.by_day.push((if n.is_empty() { None } else { Some(n.parse().ok()?) }, weekday_of(&code.to_ascii_uppercase())?));
+                    }
+                }
+                "BYMONTHDAY" => r.by_month_day = list().map(|x| x.parse().ok()).collect::<Option<_>>()?,
+                "BYMONTH" => r.by_month = list().map(|x| x.parse().ok()).collect::<Option<_>>()?,
+                "WKST" => {}
+                _ => return None,
+            }
+        }
+        matches!(r.freq.as_str(), "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY").then_some(r)
+    }
+
+    fn matches(&self, start: NaiveDate, day: NaiveDate) -> bool {
+        let n = |a: i64| a.rem_euclid(self.interval) == 0;
+        let monday = |d: NaiveDate| d - Duration::days(i64::from(d.weekday().num_days_from_monday()));
+        let in_period = match self.freq.as_str() {
+            "DAILY" => n((day - start).num_days()),
+            "WEEKLY" => n((monday(day) - monday(start)).num_days() / 7),
+            "MONTHLY" => n(i64::from(day.year() - start.year()) * 12 + i64::from(day.month()) - i64::from(start.month())),
+            _ => n(i64::from(day.year() - start.year())),
+        };
+        if !in_period {
+            return false;
+        }
+        let (monthly, yearly) = (self.freq == "MONTHLY", self.freq == "YEARLY");
+        let month_ok =
+            if !self.by_month.is_empty() { self.by_month.contains(&day.month()) } else { !yearly || !self.by_day.is_empty() && self.by_month_day.is_empty() || day.month() == start.month() };
+        let dim = days_in_month(day) as i32;
+        let md_ok = if !self.by_month_day.is_empty() {
+            self.by_month_day.iter().any(|&m| if m < 0 { dim + m + 1 == day.day() as i32 } else { m == day.day() as i32 })
+        } else {
+            let implicit = (monthly || yearly) && self.by_day.is_empty();
+            !implicit || day.day() == start.day()
+        };
+        let day_ok = if !self.by_day.is_empty() {
+            self.by_day.iter().any(|&(nth, wd)| {
+                if wd != day.weekday() {
+                    return false;
+                }
+                // ordinals count within the month (yearly without BYMONTH counts within the year)
+                let year_scope = yearly && self.by_month.is_empty();
+                let (idx, total) = if year_scope {
+                    let o = day.ordinal() as i32;
+                    let ylen = if NaiveDate::from_ymd_opt(day.year(), 12, 31).is_some_and(|d| d.ordinal() == 366) { 366 } else { 365 };
+                    ((o - 1) / 7 + 1, (ylen - o) / 7 + 1)
+                } else {
+                    ((day.day() as i32 - 1) / 7 + 1, (dim - day.day() as i32) / 7 + 1)
+                };
+                nth.is_none_or(|n| if n > 0 { n == idx } else { -n == total })
+            })
+        } else {
+            self.freq != "WEEKLY" || day.weekday() == start.weekday()
+        };
+        month_ok && md_ok && day_ok
+    }
+}
+
+/// Instants of a recurring event (RRULE and RDATE, minus EXDATE) overlapping the window.
+fn occurrences(props: &[Prop], now: DateTime<Utc>) -> Option<Vec<DateTime<FixedOffset>>> {
+    let dtstart = props.iter().find(|p| p.name == "DTSTART")?;
+    let (start_local, tz, _) = local_parts(dtstart, &dtstart.value)?;
+    let rules: Vec<&Prop> = props.iter().filter(|p| p.name == "RRULE").collect();
+    let rdates: Vec<DateTime<FixedOffset>> =
+        props.iter().filter(|p| p.name == "RDATE").flat_map(|p| p.value.split(',').filter_map(|v| local_parts(p, v).and_then(|(d, z, _)| to_instant(d, z.or(tz))))).collect();
+    if rules.is_empty() && rdates.is_empty() {
+        return None;
+    }
+    let mut parsed = vec![];
+    for r in rules {
+        parsed.push(Rule::parse(&r.value, tz)?);
+    }
+    let ex_raw: Vec<(NaiveDateTime, Option<chrono_tz::Tz>, bool)> =
+        props.iter().filter(|p| p.name == "EXDATE").flat_map(|p| p.value.split(',').filter_map(|v| local_parts(p, v).map(|(d, z, o)| (d, z.or(tz), o)))).collect();
+    let excluded = |t: DateTime<FixedOffset>, local: NaiveDateTime| ex_raw.iter().any(|(d, z, only_date)| if *only_date { d.date() == local.date() } else { to_instant(*d, *z) == Some(t) });
+    let (from, to) = (now - Duration::days(WINDOW_BACK_DAYS), now + Duration::days(WINDOW_AHEAD_DAYS));
+    let in_window = |t: DateTime<FixedOffset>| t >= from && t <= to;
+    let mut out: Vec<DateTime<FixedOffset>> = vec![];
+    let start0 = to_instant(start_local, tz)?;
+    let push = |t: DateTime<FixedOffset>, local: NaiveDateTime, out: &mut Vec<_>| {
+        if in_window(t) && !excluded(t, local) && !out.contains(&t) {
+            out.push(t);
+        }
+    };
+    for rule in &parsed {
+        let mut emitted = 0usize;
+        // The scan runs in local wall-clock days; stop once a day is past the window end (or UNTIL / COUNT).
+        for i in 0..MAX_SCAN_DAYS {
+            let day = start_local.date() + Duration::days(i);
+            if !rule.matches(start_local.date(), day) {
+                continue;
+            }
+            let local = day.and_time(start_local.time());
+            let Some(t) = to_instant(local, tz) else { continue };
+            if t > to || rule.until.is_some_and(|u| t > u) {
+                break;
+            }
+            emitted += 1;
+            if rule.count.is_some_and(|c| emitted > c) {
+                break;
+            }
+            push(t, local, &mut out);
+            if out.len() >= MAX_OCCURRENCES {
+                break;
+            }
+        }
+    }
+    for t in rdates {
+        push(t, t.naive_local(), &mut out);
+    }
+    // RDATE-only events still include DTSTART.
+    if parsed.is_empty() {
+        push(start0, start_local, &mut out);
+    }
+    out.sort();
+    Some(out)
+}
+
+/// A recurring VEVENT becomes one event per occurrence in the window (larapaper's `occurrencesBetween`).
+fn expand_event(props: &[Prop], base: Value, now: DateTime<Utc>) -> Vec<Value> {
+    let Some(times) = occurrences(props, now) else { return vec![base] };
+    let parse = |k: &str| base[k].as_str().and_then(|v| DateTime::parse_from_rfc3339(v).ok());
+    let span = parse("start_at").zip(parse("end_at")).map(|(s, e)| e - s);
+    times
+        .into_iter()
+        .map(|t| {
+            let mut e = base.clone();
+            e["start_at"] = Value::String(t.to_rfc3339());
+            if let Some(span) = span {
+                e["end_at"] = Value::String((t + span).to_rfc3339());
+            }
+            e
+        })
+        .collect()
+}
+
 #[derive(Default)]
 struct Cal {
     props: Vec<Prop>,
@@ -219,6 +425,11 @@ struct Cal {
 
 /// iCalendar text to a list of calendar hashes.
 pub fn from_ical(body: &[u8]) -> Result<Value, String> {
+    from_ical_at(body, Utc::now())
+}
+
+/// Recurring events are expanded to the occurrences in `[now - 7 d, now + 45 d]` (larapaper's window).
+pub fn from_ical_at(body: &[u8], now: DateTime<Utc>) -> Result<Value, String> {
     let text = String::from_utf8_lossy(body);
     let mut calendars = vec![];
     let mut cal: Option<Cal> = None;
@@ -238,7 +449,7 @@ pub fn from_ical(body: &[u8]) -> Result<Value, String> {
             ("BEGIN", "VEVENT") if cal.is_some() && depth == 0 => event = Some((vec![], vec![])),
             ("END", "VEVENT") if depth == 0 => {
                 if let (Some((props, alarms)), Some(c)) = (event.take(), cal.as_mut()) {
-                    c.events.push(event_to_h(&props, &alarms));
+                    c.events.extend(expand_event(&props, event_to_h(&props, &alarms), now));
                 }
             }
             ("BEGIN", "VALARM") if event.is_some() && depth == 0 => alarm = Some(vec![]),
@@ -323,5 +534,46 @@ BEGIN:VEVENT\r\nUID:2\r\nDTSTART;VALUE=DATE:20250301\r\nDTEND;VALUE=DATE:2025030
         let p = parse_prop("ATTENDEE;CN=\"Doe; John:x\":mailto:a@b.c").unwrap();
         assert_eq!((p.param("CN"), p.value.as_str()), (Some("Doe; John:x"), "mailto:a@b.c"));
         assert_eq!(unescape("a\\nb\\\\n\\;"), "a\nb\\n;");
+    }
+
+    fn expand(rrule: &str, extra: &str, now: &str) -> Vec<String> {
+        let ics = format!(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:r\r\nDTSTART;TZID=Europe/Berlin:20250106T090000\r\nDTEND;TZID=Europe/Berlin:20250106T100000\r\n{rrule}{extra}END:VEVENT\r\nEND:VCALENDAR\r\n"
+        );
+        let now = DateTime::parse_from_rfc3339(now).unwrap().with_timezone(&Utc);
+        let v = from_ical_at(ics.as_bytes(), now).unwrap();
+        v[0]["events"].as_array().unwrap().iter().map(|e| e["start_at"].as_str().unwrap().to_owned()).collect()
+    }
+
+    #[test]
+    fn weekly_byday_exdate_count_window() {
+        // window: 2025-01-13 .. 2025-03-06
+        let now = "2025-01-20T00:00:00Z";
+        let got = expand("RRULE:FREQ=WEEKLY;BYDAY=MO,WE\r\n", "EXDATE;TZID=Europe/Berlin:20250115T090000\r\n", now);
+        assert_eq!(got[0], "2025-01-13T09:00:00+01:00");
+        assert_eq!(got[1], "2025-01-20T09:00:00+01:00");
+        assert!(!got.contains(&"2025-01-15T09:00:00+01:00".to_owned()));
+        assert!(got.contains(&"2025-02-26T09:00:00+01:00".to_owned()));
+        assert!(!got.iter().any(|g| g.starts_with("2025-03-1")));
+        // COUNT counts occurrences before the window too
+        assert_eq!(expand("RRULE:FREQ=WEEKLY;COUNT=3\r\n", "", now), vec!["2025-01-13T09:00:00+01:00", "2025-01-20T09:00:00+01:00"]);
+    }
+
+    #[test]
+    fn monthly_ordinal_rdate_until_and_dst() {
+        let now = "2025-03-20T00:00:00Z";
+        assert_eq!(expand("RRULE:FREQ=MONTHLY;BYDAY=-1FR\r\n", "", now), vec!["2025-03-28T09:00:00+01:00", "2025-04-25T09:00:00+02:00"]);
+        assert_eq!(expand("RRULE:FREQ=MONTHLY;BYMONTHDAY=31\r\n", "", now), vec!["2025-03-31T09:00:00+02:00"]);
+        assert_eq!(
+            expand("RRULE:FREQ=DAILY;INTERVAL=2;UNTIL=20250322T000000Z\r\n", "", now),
+            vec!["2025-03-13T09:00:00+01:00", "2025-03-15T09:00:00+01:00", "2025-03-17T09:00:00+01:00", "2025-03-19T09:00:00+01:00", "2025-03-21T09:00:00+01:00"]
+        );
+        assert_eq!(expand("", "RDATE;TZID=Europe/Berlin:20250401T090000\r\n", now)[0], "2025-04-01T09:00:00+02:00");
+    }
+
+    #[test]
+    fn unsupported_rule_and_nonrecurring_stay_untouched() {
+        assert_eq!(expand("RRULE:FREQ=MONTHLY;BYSETPOS=1;BYDAY=MO\r\n", "", "2025-03-20T00:00:00Z"), vec!["2025-01-06T09:00:00+01:00"]);
+        assert_eq!(expand("", "", "2030-01-01T00:00:00Z"), vec!["2025-01-06T09:00:00+01:00"]);
     }
 }
