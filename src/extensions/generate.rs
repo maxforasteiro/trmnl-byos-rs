@@ -1,0 +1,121 @@
+//! Screen generation for extensions (Ruby `Extensions::{Contextualizer,Generators,ScreenUpserter}`).
+
+use anyhow::Result;
+use serde_json::{Map, Value, json};
+
+use super::{exchange, port};
+use crate::{
+    models::{device::Device, extension::Extension, model::Model},
+    state::AppState,
+};
+
+/// Ruby `Failure` (logged, never retried), as opposed to raised errors which retry.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct Permanent(pub String);
+
+pub const DEFAULT_TEMPLATE: &str = r#"<div class="{{ extension.css_classes }}"><div class="view view--full"><div class="layout layout--col"></div></div></div>"#;
+
+/// `{"label","fields","values","data"}`; values = `data.values[key]` or the field default.
+pub fn liquid_attributes(ext: &Extension) -> Map<String, Value> {
+    let mut values = Map::new();
+    if let Some(fields) = ext.fields.as_array().filter(|a| a.iter().all(Value::is_object)) {
+        for f in fields {
+            let Some(key) = f.get("keyname").and_then(Value::as_str) else { continue };
+            let set = ext.data.get("values").and_then(|v| v.get(key)).filter(|v| !v.is_null() && **v != Value::Bool(false));
+            values.insert(key.to_owned(), set.or_else(|| f.get("default")).cloned().unwrap_or(Value::Null));
+        }
+    }
+    let mut m = Map::new();
+    m.insert("label".into(), json!(ext.label));
+    m.insert("fields".into(), ext.fields.0.clone());
+    m.insert("values".into(), Value::Object(values));
+    m.insert("data".into(), ext.data.0.clone());
+    m
+}
+
+/// Liquid context (Ruby `Contextualizer`). Without a model/device the related keys are null / `{}` / `[]`.
+pub async fn context(state: &AppState, ext: &Extension, model_id: Option<i64>, device_id: Option<i64>) -> Result<Value> {
+    let device = match device_id {
+        Some(id) => Device::find(&state.db, id).await?,
+        None => None,
+    };
+    let model_id = model_id.or(device.as_ref().map(|d| d.model_id));
+    let model = match model_id {
+        Some(id) => Model::find(&state.db, id).await?,
+        None => None,
+    };
+    let mut extension = liquid_attributes(ext);
+    extension.insert("css_classes".into(), model.as_ref().map_or(Value::Null, |m| json!(m.css_classes().join(" "))));
+    extension.insert(
+        "device".into(),
+        device.as_ref().map_or(json!({}), |d| json!({ "id": d.id, "battery_percentage": d.battery_percentage(), "wifi_percentage": d.wifi_percentage() })),
+    );
+    Ok(json!({
+        "extension": extension,
+        "screen_variables": model.as_ref().map_or(Value::Null, |m| json!(m.css_variables().join("\n"))),
+        "sensors": sensors(state, device_id).await?,
+    }))
+}
+
+async fn sensors(state: &AppState, device_id: Option<i64>) -> Result<Vec<Value>> {
+    let Some(id) = device_id else { return Ok(vec![]) };
+    let rows: Vec<crate::models::device_sensor::DeviceSensor> =
+        sqlx::query_as("SELECT * FROM device_sensor WHERE device_id = ? ORDER BY created_at DESC").bind(id).fetch_all(&state.db).await?;
+    Ok(rows
+        .into_iter()
+        .map(|s| {
+            json!({ "device_id": s.device_id, "make": s.make, "model": s.model, "kind": s.kind, "value": s.value, "unit": s.unit,
+                    "source": s.source, "created_at": s.created_at.format("%Y-%m-%d %H:%M:%S UTC").to_string() })
+        })
+        .collect())
+}
+
+fn merge(ctx: &mut Value, extra: Map<String, Value>) {
+    if let Some(m) = ctx.as_object_mut() {
+        m.extend(extra);
+    }
+}
+
+/// Rendered, sanitized template for the extension kind (Ruby `Generators::*`).
+pub async fn generate(state: &AppState, ext: &Extension, mut ctx: Value) -> Result<String> {
+    match ext.kind.as_str() {
+        "poll" => {
+            for ex in exchange::for_extension(state, ext.id).await? {
+                exchange::refresh(state, &ex).await?;
+            }
+            merge(&mut ctx, exchange::coalesce(&exchange::for_extension(state, ext.id).await?));
+        }
+        "static" => merge(&mut ctx, Map::from_iter([("source_1".to_owned(), ext.static_body.0.clone())])),
+        "image" => {
+            let sources = exchange::for_extension(state, ext.id).await?.iter().enumerate().map(|(i, e)| (format!("source_{}", i + 1), json!({ "url": e.template }))).collect();
+            merge(&mut ctx, sources);
+        }
+        "webhook" => {}
+        other => return Err(Permanent(format!("Unsupported extension kind: {other}.")).into()),
+    }
+    let template = ext.template.as_deref().filter(|t| !t.is_empty()).unwrap_or(DEFAULT_TEMPLATE);
+    Ok(port::sanitize(&port::render_template(template, &ctx)?))
+}
+
+/// Full HTML document for the screen (layout + generated content).
+pub async fn build_html(state: &AppState, ext: &Extension, model_id: Option<i64>, device_id: Option<i64>) -> Result<String> {
+    let ctx = context(state, ext, model_id, device_id).await?;
+    let vars = ctx["screen_variables"].as_str().unwrap_or_default().to_owned();
+    let content = generate(state, ext, ctx).await?;
+    Ok(port::document(&content, &vars))
+}
+
+/// Ruby `Extensions::ScreenUpserter`: generate and hand to the render pipeline.
+pub async fn upsert_screen(state: &AppState, extension_id: i64, model_id: Option<i64>, device_id: Option<i64>) -> Result<()> {
+    let Some(ext) = Extension::find(&state.db, extension_id).await? else {
+        tracing::error!(extension_id, "extension not found");
+        return Ok(());
+    };
+    let html = build_html(state, &ext, model_id, device_id).await?;
+    port::render_html_screen(
+        state,
+        port::HtmlScreen { model_id, device_id, extension_id: Some(ext.id), name: ext.screen_name(), label: ext.screen_label(), mode: ext.mode.clone(), html },
+    )
+    .await
+}

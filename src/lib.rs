@@ -3,6 +3,7 @@ pub mod auth;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod extensions;
 pub mod jobs;
 pub mod models;
 pub mod render;

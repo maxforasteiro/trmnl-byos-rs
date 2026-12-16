@@ -6,6 +6,7 @@
 pub mod handlers;
 pub mod queue;
 pub mod scheduler;
+pub mod sync;
 
 pub use queue::{Job, Queue};
 
