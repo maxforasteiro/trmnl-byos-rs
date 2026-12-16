@@ -4,5 +4,6 @@ pub mod catalog;
 pub mod exchange;
 pub mod fetch;
 pub mod generate;
+pub mod ical;
 pub mod port;
 pub mod source;
