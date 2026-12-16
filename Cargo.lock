@@ -3226,6 +3226,7 @@ dependencies = [
  "image",
  "jsonwebtoken",
  "liquid",
+ "liquid-core",
  "md-5",
  "png 0.17.16",
  "pulldown-cmark",

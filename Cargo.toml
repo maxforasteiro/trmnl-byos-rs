@@ -24,6 +24,7 @@ croner = "3"
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "bmp", "jpeg", "gif", "webp"] }
 liquid = "0.26"
+liquid-core = "0.26"
 md-5 = "0.10"
 png = "0.17"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
