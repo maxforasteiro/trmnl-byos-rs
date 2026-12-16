@@ -1,4 +1,4 @@
-use chrono::{Datelike, NaiveDateTime, Timelike};
+use chrono::{NaiveDateTime, Timelike};
 use serde::Serialize;
 use sqlx::{FromRow, SqliteConnection, SqlitePool, types::Json};
 
@@ -61,7 +61,7 @@ impl Extension {
     /// 5-field cron, port of Ruby `Extension#to_cron` + `Aspects::Croner`; `None` for unit `none`/unknown.
     /// Like Ruby, `*/N` is calendar-aligned. Week uses only `days` (interval ignored); empty days -> Sunday.
     pub fn to_cron(&self) -> Option<String> {
-        let n = self.interval;
+        let n = self.interval.max(1);
         let (m, h) = (self.start_at.minute(), self.start_at.hour());
         Some(match self.unit.as_str() {
             "minute" => format!("*/{n} * * * *"),
