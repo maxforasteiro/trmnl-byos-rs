@@ -8,6 +8,7 @@ pub mod liquid;
 pub mod mold;
 pub mod sanitize;
 pub mod storage;
+pub mod vendor;
 
 use std::time::Duration;
 
