@@ -53,6 +53,9 @@ pub async fn app_state_with(seeded: bool, tweak: impl FnOnce(&mut Config)) -> Ap
     let mut config = Config::for_test();
     // Renders fail fast (nothing listens here) instead of launching a local Chrome.
     config.chrome_url = Some("http://127.0.0.1:1".into());
+    let root = tempfile::tempdir().expect("tmp").keep();
+    config.fonts_root = root.join("fonts");
+    config.public_root = root;
     tweak(&mut config);
     AppState::new(pool, config)
 }
