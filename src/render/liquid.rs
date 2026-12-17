@@ -357,7 +357,8 @@ pub fn render(template: &str, ctx: &J) -> Result<String> {
         let progressed = if msg.contains("Unknown index") && null_parent(&ctx, &msg) {
             nil_expr(&mut src, &msg)
         } else if msg.contains("Unknown variable") || msg.contains("Unknown index") {
-            fill_missing(&mut ctx, &msg)
+            // assigned/captured locals are not in ctx, so filling ctx cannot help: nil the expression
+            (msg.contains("Unknown index") && nil_expr(&mut src, &msg)) || fill_missing(&mut ctx, &msg)
         } else {
             false
         };
@@ -390,7 +391,7 @@ fn null_parent(ctx: &J, msg: &str) -> bool {
 // shortcut: only dotted paths (a.b.c) are rewritten under a null parent, not a[0].b; fails with the liquid error otherwise.
 fn nil_expr(src: &mut String, msg: &str) -> bool {
     let (Some(v), Some(i)) = (ctx_field(msg, "variable"), ctx_field(msg, "requested index")) else { return false };
-    let path = regex::escape(&format!("{v}.{i}"));
+    let path = format!("(?:{}|{})", regex::escape(&format!("{v}.{i}")), regex::escape(&format!("{v}[{i}]")));
     let re = regex::Regex::new(&format!(r"(?:^|[^\w.\-])({path}(?:\.[\w-]+)*)(?:[^\w\-]|$)")).unwrap();
     let Some(m) = re.captures(src).and_then(|c| c.get(1)) else { return false };
     src.replace_range(m.range(), "nil");
@@ -512,5 +513,18 @@ mod tests {
         assert_eq!(r("[{{ x }}][{{ w.y.z }}][{{ a.b.c }}][{{ n.b }}][{{ l[5] }}]", c.clone()), "[][][][][]");
         assert_eq!(r("{% if user %}yes{% else %}no{% endif %}{{ user.name }}", c.clone()), "no");
         assert_eq!(r("{{ x | default: 'd' }}", c), "d");
+    }
+}
+
+#[cfg(test)]
+mod repro {
+    // regression: assigned local missing key
+    use super::*;
+    #[test]
+    fn assign_index_missing() {
+        for c in [json!({"source_1": []}), json!({"source_1": {}}), json!({"source_1": null}), json!({}), json!({"source_1": ""})] {
+            let r = render("{% assign quote = source_1[0] %}[{{ quote.a }}]", &c);
+            assert_eq!(r.unwrap(), "[]", "{c}");
+        }
     }
 }
