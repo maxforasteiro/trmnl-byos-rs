@@ -205,7 +205,7 @@ fn log_fields() -> Vec<F> {
         f("free_heap_size", Int).req(),
         f("id", Int).req(),
         f("level", Str).re("^(debug|info|warn|error|fatal|any)$"),
-        f("max_alloc_size", Int).req(),
+        f("max_alloc_size", Int),
         f("message", Str).req().filled(),
         f("refresh_rate", Int).req(),
         f("retry", Int),
