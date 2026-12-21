@@ -310,7 +310,11 @@ async fn clone(w: Web, Path(id_s): Path<String>, p: Params) -> R {
         let copy = Playlist::create(&mut *tx, &a).await?;
         let mut current = None;
         for item in pl.items(&mut *tx).await? {
-            let n = PlaylistItem::create_with_position(&mut *tx, copy.id, 1, &attrs(json!({ "screen_id": item.screen_id }))).await?;
+            let mut a = attrs(serde_json::to_value(&item).expect("item serializes"));
+            for k in ["id", "playlist_id", "position", "created_at", "updated_at"] {
+                a.remove(k);
+            }
+            let n = PlaylistItem::create_with_position(&mut *tx, copy.id, 1, &a).await?;
             if pl.current_item_id == Some(item.id) {
                 current = Some(n.id);
             }

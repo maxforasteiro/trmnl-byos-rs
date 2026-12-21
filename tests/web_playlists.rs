@@ -69,6 +69,17 @@ async fn playlists_flow() {
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM playlist_item WHERE playlist_id = (SELECT id FROM playlist WHERE name='copy')").fetch_one(&b.state.db).await.unwrap();
     assert_eq!(n, 2);
 
+    // clone keeps item schedule
+    sqlx::query("UPDATE playlist_item SET repeat_type='week', repeat_interval=2, repeat_days='[1,3]', start_at='2030-01-02 03:04:05', text_scale_level='large' WHERE id = ?")
+        .bind(item)
+        .execute(&b.state.db)
+        .await
+        .unwrap();
+    b.post(&format!("/playlists/{pid}/clone"), &[("playlist[label]", "Copy2"), ("playlist[name]", "copy2"), ("playlist[mode]", "manual")]).await;
+    let (rt, ri, rd, st, tl): (String, i64, String, String, String) = sqlx::query_as("SELECT repeat_type, repeat_interval, repeat_days, start_at, text_scale_level FROM playlist_item WHERE playlist_id = (SELECT id FROM playlist WHERE name='copy2') AND text_scale_level IS NOT NULL").fetch_one(&b.state.db).await.unwrap();
+    assert_eq!((rt.as_str(), ri, rd.as_str(), tl.as_str()), ("week", 2, "[1,3]", "large"));
+    assert!(st.starts_with("2030-01-02"), "{st}");
+
     let r = b.delete(&format!("/playlists/{pid}/items/{item}")).await;
     assert_eq!((r.status, r.body.as_str()), (StatusCode::OK, ""));
     let r = b.delete(&format!("/playlists/{pid}")).await;
