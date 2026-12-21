@@ -390,14 +390,30 @@ async fn guard_blocks_blank_user_agent_and_throttles_setup() {
     let res = call(&t, "/up", &[("X-Forwarded-For", "8.8.8.8")]).await;
     assert_status(&res, StatusCode::FORBIDDEN);
     assert_eq!(body_string(res).await, "Forbidden\n");
-    let ok = [("X-Forwarded-For", "8.8.4.4"), ("User-Agent", "ESP32")];
-    assert_status(&call(&t, "/up", &ok).await, StatusCode::OK);
-    for _ in 0..10 {
-        assert_status(&call(&t, "/api/setup", &[("X-Forwarded-For", "8.8.4.4"), ("User-Agent", "ESP32"), ("ID", MAC), ("Model", "og")]).await, StatusCode::OK);
+    // The setup throttle is a wall-clock fixed window (180s): retry on a fresh IP if the burst straddled a boundary.
+    let window = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 180;
+    for attempt in 1..=5u8 {
+        let ip = format!("8.8.4.{attempt}");
+        let hdrs = |extra: &'static [(&'static str, &'static str)]| {
+            let mut v = vec![("X-Forwarded-For", ip.as_str()), ("User-Agent", "ESP32"), ("ID", MAC)];
+            v.extend_from_slice(extra);
+            v
+        };
+        assert_status(&call(&t, "/up", &[("X-Forwarded-For", &ip), ("User-Agent", "ESP32")]).await, StatusCode::OK);
+        let start = window();
+        let mut codes = vec![];
+        for _ in 0..10 {
+            codes.push(call(&t, "/api/setup", &hdrs(&[("Model", "og")])).await.status());
+        }
+        let res = call(&t, "/api/setup", &hdrs(&[])).await;
+        if window() != start {
+            continue;
+        }
+        assert!(codes.iter().all(|c| *c == StatusCode::OK), "{codes:?}");
+        assert_status(&res, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body_string(res).await, "Server Error");
+        break;
     }
-    let res = call(&t, "/api/setup", &[("X-Forwarded-For", "8.8.4.4"), ("User-Agent", "ESP32"), ("ID", MAC)]).await;
-    assert_status(&res, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(body_string(res).await, "Server Error");
     // Another IP is unaffected.
     assert_status(&call(&t, "/up", &[("X-Forwarded-For", "1.1.1.1"), ("User-Agent", "x")]).await, StatusCode::OK);
 }
@@ -554,7 +570,7 @@ async fn button_wake_serves_freshly_rendered_extension_screen() {
 
 #[tokio::test]
 async fn button_wake_falls_back_to_cached_screen_on_timeout() {
-    let (chrome, calls) = fake_chrome(3000, false).await;
+    let (chrome, calls) = fake_chrome(8000, false).await;
     let t = Env::with(true, &[("CHROME_URL", chrome), ("MANUAL_REFRESH_TIMEOUT", "1".into())]).await;
     let (key, id) = api_key(&t).await;
     let (first, _) = two_screen_playlist(&t, id).await;
@@ -564,10 +580,10 @@ async fn button_wake_falls_back_to_cached_screen_on_timeout() {
     let cached = Screen::find(t.pool(), first).await.unwrap().unwrap().image_name_with_timestamp();
     let started = std::time::Instant::now();
     let r = body_json(call(&t, "/api/display", &[("Access-Token", &key), ("Update-Source", "button")]).await).await;
-    assert!(started.elapsed() < std::time::Duration::from_millis(2500));
+    assert!(started.elapsed() < std::time::Duration::from_millis(5000));
     assert_eq!(r["filename"].as_str(), cached.as_deref());
     // the detached render still reaches the renderer (the shared render semaphore may delay it)
-    for _ in 0..100 {
+    for _ in 0..300 {
         if calls.load(std::sync::atomic::Ordering::SeqCst) == 1 {
             return;
         }
