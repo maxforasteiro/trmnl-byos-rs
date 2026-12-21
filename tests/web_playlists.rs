@@ -186,3 +186,17 @@ async fn playlists_reorder_validation() {
     let pos: Vec<(i64, i64)> = sqlx::query_as("SELECT id, position FROM playlist ORDER BY position").fetch_all(&b.state.db).await.unwrap();
     assert_eq!(pos, [(ids[1], 1), (ids[0], 2)]);
 }
+
+#[tokio::test]
+async fn playlists_reorder_script_and_header_csrf() {
+    let mut b = Browser::logged_in().await;
+    b.post("/playlists", &[("playlist[label]", "a"), ("playlist[name]", "a"), ("playlist[mode]", "manual")]).await;
+    let body = b.get("/playlists").await.body;
+    assert!(body.contains(&format!("'X-CSRF-Token':\"{}\"", b.csrf)), "{body}");
+    let id: i64 = sqlx::query_scalar("SELECT id FROM playlist").fetch_one(&b.state.db).await.unwrap();
+    let csrf = b.csrf.clone();
+    let r = b.request("POST", "/playlists/reorder", &[("x-csrf-token", &csrf)], Some("application/x-www-form-urlencoded".into()), format!("ids[]={id}").into_bytes()).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let r = b.request("POST", "/playlists/reorder", &[], Some("application/x-www-form-urlencoded".into()), format!("ids[]={id}").into_bytes()).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+}

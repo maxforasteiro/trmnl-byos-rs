@@ -91,8 +91,8 @@ async fn index_body(c: &Ctx, query: &str) -> sqlx::Result<String> {
         popovers: popover("playlists/index", "overview"),
     });
     if query.is_empty() && !list.is_empty() {
-        // The CSRF token is hex (auth::random_token), so it is safe inside a JS string.
-        return Ok(page + &format!(r#"<script>{REORDER_JS}</script>"#).replace("CSRF", c.csrf()));
+        // The CSRF token is substituted JSON-escaped (hex today).
+        return Ok(page + &format!(r#"<script>{REORDER_JS}</script>"#).replace("__TOKEN__", &serde_json::to_string(c.csrf()).unwrap_or_default()));
     }
     Ok(page)
 }
@@ -101,7 +101,7 @@ async fn index_body(c: &Ctx, query: &str) -> sqlx::Result<String> {
 const REORDER_JS: &str = r#"(()=>{const g=document.querySelector('.page-playlists .bit-gallery');if(!g||g.dataset.dnd)return;g.dataset.dnd=1;let d;
 g.querySelectorAll('li').forEach(li=>{li.draggable=true;li.ondragstart=()=>{d=li};
 li.ondragover=e=>{e.preventDefault();if(!d||d===li)return;const r=li.getBoundingClientRect();g.insertBefore(d,e.clientY<r.top+r.height/2?li:li.nextSibling)};
-li.ondragend=()=>{fetch('/playlists/reorder',{method:'POST',headers:{'X-CSRF-Token':'CSRF','Content-Type':'application/x-www-form-urlencoded'},body:[...g.children].map(c=>'ids[]='+c.id).join('&')});d=null}})})();"#;
+li.ondragend=()=>{fetch('/playlists/reorder',{method:'POST',headers:{'X-CSRF-Token':__TOKEN__,'Content-Type':'application/x-www-form-urlencoded'},body:[...g.children].map(c=>'ids[]='+c.id).join('&')});d=null}})})();"#;
 
 async fn reorder(w: Web, p: Params) -> R {
     let ids = p.ids("ids");
