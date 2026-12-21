@@ -19,12 +19,17 @@ impl std::ops::Deref for Env {
 
 impl Env {
     pub async fn new(seed: bool) -> Self {
+        Self::with(seed, &[]).await
+    }
+
+    /// Like `new`, with extra config keys (e.g. `CHROME_URL`).
+    pub async fn with(seed: bool, extra: &[(&str, String)]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_str().unwrap().to_owned();
         let cfg = Config::from_lookup(|k| match k {
             "DATABASE_URL" => Some("sqlite::memory:".to_owned()),
             "PUBLIC_ROOT" => Some(root.clone()),
-            _ => None,
+            k => extra.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone()),
         })
         .unwrap();
         let state = AppState::new(db::memory().await.unwrap(), cfg);

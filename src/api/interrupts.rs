@@ -1,5 +1,11 @@
 //! `Screens::Interrupter`, `Screens::Positioner` and the interrupt screens (docs/spec/api.md §1.2, jobs.md §2).
 
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock, Mutex},
+    time::{Duration, Instant},
+};
+
 use chrono::NaiveDateTime;
 use serde_json::json;
 
@@ -233,21 +239,65 @@ async fn run_command(state: &AppState, device: &Device, command: &str, at: Naive
     }
 }
 
+type Gate = Arc<tokio::sync::Mutex<Option<Instant>>>;
+
+/// One gate per (extension, device): concurrent manual wakes share a single render.
+fn gate(ext: i64, device: i64) -> Gate {
+    static GATES: LazyLock<Mutex<HashMap<(i64, i64), Gate>>> = LazyLock::new(Default::default);
+    GATES.lock().unwrap().entry((ext, device)).or_default().clone()
+}
+
+/// Render the extension screen now, unless another wake finished a render after this one started.
+/// Runs detached so a timed-out wait never cancels a render midway (it still lands for the next view).
+async fn render_once(state: &AppState, ext: i64, device: i64, wait: Duration) -> anyhow::Result<()> {
+    let (started, gate, state) = (Instant::now(), gate(ext, device), state.clone());
+    let task = tokio::spawn(async move {
+        let mut last = gate.lock().await;
+        if last.is_some_and(|t| t >= started) {
+            return Ok(());
+        }
+        crate::extensions::generate::upsert_screen(&state, ext, None, Some(device)).await?;
+        *last = Some(Instant::now());
+        anyhow::Ok(())
+    });
+    tokio::time::timeout(wait, task).await??
+}
+
+/// Manual wake: re-render the shown extension screen and serve the same screen reloaded. Any failure or
+/// timeout falls back to the cached screen already in `shown` (no DB transaction is held while rendering).
+async fn freshen(state: &AppState, device_id: i64, shown: Outcome) -> Outcome {
+    let Ok(cached) = &shown else { return shown };
+    let result: anyhow::Result<Option<Shown>> = async {
+        let Some(screen_id) = Device::find(&state.db, device_id).await?.and_then(|d| d.screen_id) else { return Ok(None) };
+        let Some(screen) = Screen::find(&state.db, screen_id).await? else { return Ok(None) };
+        let Some(ext) = screen.extension_id else { return Ok(None) };
+        if Shown::screen(&screen).name_with_timestamp != cached.name_with_timestamp {
+            return Ok(None);
+        }
+        render_once(state, ext, device_id, Duration::from_secs(state.config.manual_refresh_timeout)).await?;
+        Ok(Screen::find(&state.db, screen_id).await?.map(|s| Shown::screen(&s)))
+    }
+    .await;
+    match result {
+        Ok(Some(fresh)) => Ok(fresh),
+        Ok(None) => shown,
+        Err(e) => {
+            tracing::warn!(error = %e, device = device_id, "manual refresh: fresh render unavailable; serving cached screen");
+            shown
+        }
+    }
+}
+
 /// `Screens::Interrupter.call(device, event:)`.
 pub async fn interrupt(state: &AppState, device: &Device, event: Option<&str>, at: NaiveDateTime) -> AppResult<Outcome> {
     match event {
         Some(e) if BUTTONS.contains(&e) => {
             let command = device.command.clone();
             let out = run_command(state, device, &command, at).await?;
-            // Manual wake: re-render the shown extension screen in the background so the next view is fresh, not a stale cached one.
-            if command != "screen_refresh" {
-                if let Some(ext) = Device::find(&state.db, device.id).await?.and_then(|d| d.screen_id) {
-                    if let Some(ext) = Screen::find(&state.db, ext).await?.and_then(|s| s.extension_id) {
-                        state.jobs.enqueue(kind::EXTENSION_SCREEN, json!([ext, null, device.id])).await?;
-                    }
-                }
+            if command == "screen_refresh" {
+                return Ok(out);
             }
-            Ok(out)
+            Ok(freshen(state, device.id, out).await)
         }
         Some(e) if COMMANDS.contains(&e) => run_command(state, device, e, at).await,
         _ => sleep_pause_or_forward(state, device, at).await,

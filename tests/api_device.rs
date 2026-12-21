@@ -183,13 +183,6 @@ async fn display_forward_wraps_and_commands() {
     assert_eq!(b["action"], "button");
     assert_eq!(current_screen(&t, id).await, first);
 
-    // a button wake on an extension screen queues a fresh render
-    let e = sqlx::query_scalar::<_, i64>("INSERT INTO extension (name, label, kind) VALUES ('x', 'x', 'poll') RETURNING id").fetch_one(t.pool()).await.unwrap();
-    sqlx::query("UPDATE screen SET extension_id = ? WHERE id = ?").bind(e).bind(first).execute(t.pool()).await.unwrap();
-    hit(&[("Update-Source", "button")]).await;
-    let queued: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM job WHERE kind = ?").bind(trmnl_byos::jobs::kind::EXTENSION_SCREEN).fetch_one(t.pool()).await.unwrap();
-    assert_eq!(queued, 1);
-
     hit(&[("Special-Function", "screen_last")]).await;
     assert_eq!(current_screen(&t, id).await, last);
     hit(&[("Special-Function", "screen_backward")]).await;
@@ -415,4 +408,78 @@ async fn display_item_and_cache_header_refresh_overrides() {
     Device::update(t.pool(), id, &attrs(json!({ "refresh_rate": 20 }))).await.unwrap();
     sqlx::query("UPDATE extension_exchange SET expires = json_array(datetime('now', '+1000 seconds'))").execute(t.pool()).await.unwrap();
     assert_eq!(hit().await, 20);
+}
+
+/// Fake browserless: counts renders, paints each a different grey, and delays by `delay_ms`.
+async fn fake_chrome(delay_ms: u64) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    let c = calls.clone();
+    let router = axum::Router::new().route(
+        "/screenshot",
+        axum::routing::post(move |axum::Json(b): axum::Json<Value>| {
+            let c = c.clone();
+            async move {
+                let ours = b["html"].as_str().unwrap_or_default().contains("<p>hi</p>");
+                let n = if ours { c.fetch_add(1, Ordering::SeqCst) as u8 } else { 99 };
+                tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                let (w, h) = (b["viewport"]["width"].as_u64().unwrap() as u32, b["viewport"]["height"].as_u64().unwrap() as u32);
+                let mut png = std::io::Cursor::new(Vec::new());
+                image::DynamicImage::ImageLuma8(image::GrayImage::from_pixel(w, h, image::Luma([n.wrapping_mul(40)]))).write_to(&mut png, image::ImageFormat::Png).unwrap();
+                ([("content-type", "image/png")], png.into_inner())
+            }
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, router).await.unwrap() });
+    (url, calls)
+}
+
+#[tokio::test]
+async fn button_wake_serves_freshly_rendered_extension_screen() {
+    use std::sync::atomic::Ordering;
+    let (chrome, calls) = fake_chrome(0).await;
+    let t = Env::with(true, &[("CHROME_URL", chrome)]).await;
+    let (key, id) = api_key(&t).await;
+    let (first, _) = two_screen_playlist(&t, id).await;
+    let e = sqlx::query_scalar::<_, i64>("INSERT INTO extension (name, label, kind, template) VALUES ('x', 'x', 'webhook', '<p>hi</p>') RETURNING id").fetch_one(t.pool()).await.unwrap();
+    sqlx::query("UPDATE screen SET extension_id = ?, name = 'extension-x' WHERE id = ?").bind(e).bind(first).execute(t.pool()).await.unwrap();
+    Device::update(t.pool(), id, &attrs(json!({ "command": "screen_first" }))).await.unwrap();
+    let button = || async { body_json(call(&t, "/api/display", &[("Access-Token", &key), ("Update-Source", "button")]).await).await };
+
+    let a = button().await;
+    assert!(a["image_url"].is_string(), "the wake serves the new image, not the empty cached screen");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(current_screen(&t, id).await, first);
+    let reloaded = Screen::find(t.pool(), first).await.unwrap().unwrap();
+    assert_eq!(a["filename"].as_str(), reloaded.image_name_with_timestamp().as_deref());
+    let b = button().await;
+    assert_ne!(a["image_url"], b["image_url"], "each wake returns the new image");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    // concurrent wakes share one render
+    let (x, y) = tokio::join!(button(), button());
+    assert_eq!(x["image_url"], y["image_url"]);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn button_wake_falls_back_to_cached_screen_on_timeout() {
+    let (chrome, calls) = fake_chrome(3000).await;
+    let t = Env::with(true, &[("CHROME_URL", chrome), ("MANUAL_REFRESH_TIMEOUT", "1".into())]).await;
+    let (key, id) = api_key(&t).await;
+    let (first, _) = two_screen_playlist(&t, id).await;
+    let e = sqlx::query_scalar::<_, i64>("INSERT INTO extension (name, label, kind, template) VALUES ('x', 'x', 'webhook', '<p>hi</p>') RETURNING id").fetch_one(t.pool()).await.unwrap();
+    sqlx::query("UPDATE screen SET extension_id = ?, name = 'extension-x' WHERE id = ?").bind(e).bind(first).execute(t.pool()).await.unwrap();
+    Device::update(t.pool(), id, &attrs(json!({ "command": "screen_first" }))).await.unwrap();
+    let cached = Screen::find(t.pool(), first).await.unwrap().unwrap().image_name_with_timestamp();
+    let started = std::time::Instant::now();
+    let r = body_json(call(&t, "/api/display", &[("Access-Token", &key), ("Update-Source", "button")]).await).await;
+    assert!(started.elapsed() < std::time::Duration::from_millis(2500));
+    assert_eq!(r["filename"].as_str(), cached.as_deref());
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
