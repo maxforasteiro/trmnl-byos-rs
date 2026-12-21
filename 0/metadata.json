@@ -1,0 +1,58 @@
+{
+  "cli_version": "0.14.0",
+  "checkpoint_id": "01MABZY6N4G75RERAHBHA5KK9B",
+  "session_id": "ses_d68497916ffeKYLDLzePMh1Yab",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-21T09:46:48.660993Z",
+  "branch": "fix/351-special-function",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/parity-larapaper.md",
+    "src/api/device.rs",
+    "tests/api_device.rs"
+  ],
+  "agent": "OpenCode",
+  "model": "claude-sonnet-5.5",
+  "turn_id": "aed70f686e32",
+  "checkpoint_transcript_start": 179,
+  "transcript_lines_at_start": 179,
+  "compact_transcript_start": 179,
+  "token_usage": {
+    "input_tokens": 10,
+    "cache_creation_tokens": 14403,
+    "cache_read_tokens": 939299,
+    "output_tokens": 10413,
+    "api_call_count": 5
+  },
+  "session_token_usage": {
+    "input_tokens": 342,
+    "cache_creation_tokens": 1273377,
+    "cache_read_tokens": 11277564,
+    "output_tokens": 81048,
+    "api_call_count": 115,
+    "subagent_tokens": {
+      "input_tokens": 1354,
+      "cache_creation_tokens": 1448336,
+      "cache_read_tokens": 17657744,
+      "output_tokens": 195589,
+      "api_call_count": 548
+    }
+  },
+  "redaction": {
+    "replacements": 20,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 18,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 40
+  }
+}
