@@ -321,3 +321,14 @@ async fn guard_blocks_blank_user_agent_and_throttles_setup() {
     // Another IP is unaffected.
     assert_status(&call(&t, "/up", &[("X-Forwarded-For", "1.1.1.1"), ("User-Agent", "x")]).await, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn display_emits_fast_refresh_special_function() {
+    let t = Env::new(true).await;
+    let (key, id) = api_key(&t).await;
+    let body = body_json(call(&t, "/api/display", &[("Access-Token", &key)]).await).await;
+    assert!(body.get("special_function").is_none());
+    sqlx::query("UPDATE device SET fast_refresh = 1 WHERE id = ?").bind(id).execute(t.pool()).await.unwrap();
+    let body = body_json(call(&t, "/api/display", &[("Access-Token", &key)]).await).await;
+    assert_eq!(body["special_function"], "fast_refresh");
+}

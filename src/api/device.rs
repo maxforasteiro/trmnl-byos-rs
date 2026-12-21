@@ -127,6 +127,8 @@ struct Display {
     firmware_version: Option<String>,
     firmware_url: Option<String>,
     update_firmware: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    special_function: Option<&'static str>,
     reset_firmware: bool,
     maximum_compatibility: bool,
     temperature_profile: String,
@@ -194,6 +196,7 @@ pub async fn display(State(state): State<AppState>, headers: HeaderMap) -> AppRe
         firmware_version: device.firmware_version.clone(),
         firmware_url,
         update_firmware,
+        special_function: device.fast_refresh.then_some("fast_refresh"),
         reset_firmware: device.firmware_reset,
         maximum_compatibility: device.display_compatibility,
         temperature_profile: device.display_profile.clone(),

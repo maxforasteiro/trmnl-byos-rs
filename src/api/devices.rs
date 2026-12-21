@@ -41,6 +41,7 @@ fn fields(create: bool) -> Vec<F> {
         f("display_compatibility", Bool),
         f("display_profile", Str),
         f("firmware_update", Bool),
+        f("fast_refresh", Bool),
         f("firmware_reset", Bool),
         f("firmware_profile", Bool),
         f("firmware_version", Str).re(SEMVER),
@@ -111,7 +112,7 @@ fn parse(body: &Bytes, create: bool) -> AppResult<Attrs> {
         return Err(invalid(nest("device", errors)));
     }
     if create {
-        for k in ["charging", "display_compatibility", "firmware_profile", "firmware_update", "image_cached"] {
+        for k in ["charging", "display_compatibility", "firmware_profile", "firmware_update", "fast_refresh", "image_cached"] {
             if a.get(k).is_none_or(Value::is_null) {
                 a.insert(k.into(), false.into());
             }
