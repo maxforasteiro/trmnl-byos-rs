@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.14.0",
+  "checkpoint_id": "01MABWRCGZC3EH04DDZJF2NZAP",
+  "session_id": "ses_d68497916ffeKYLDLzePMh1Yab",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-21T08:51:11.947222Z",
+  "branch": "fix/351-special-function",
+  "checkpoints_count": 2,
+  "save_step_count": 4,
+  "files_touched": [],
+  "agent": "OpenCode",
+  "model": "claude-sonnet-5.5",
+  "turn_id": "cc38fa35b023",
+  "checkpoint_transcript_start": 45,
+  "transcript_lines_at_start": 45,
+  "compact_transcript_start": 45,
+  "session_token_usage": {
+    "input_tokens": 90,
+    "cache_creation_tokens": 188078,
+    "cache_read_tokens": 1345872,
+    "output_tokens": 19640,
+    "api_call_count": 36,
+    "subagent_tokens": {
+      "input_tokens": 228,
+      "cache_creation_tokens": 231467,
+      "cache_read_tokens": 3155491,
+      "output_tokens": 31812,
+      "api_call_count": 101
+    }
+  },
+  "redaction": {
+    "replacements": 2,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 2,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 9
+  }
+}
