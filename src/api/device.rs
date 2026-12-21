@@ -186,9 +186,13 @@ pub async fn display(State(state): State<AppState>, headers: HeaderMap) -> AppRe
             sqlx::query_as("SELECT f.* FROM firmware f JOIN firmware_model fm ON fm.firmware_id = f.id WHERE fm.model_id = ? AND f.target IS NULL").bind(device.model_id).fetch_all(&mut *conn).await?
         }
     };
+    drop(conn);
     if let Some(fw) = linked.iter().max_by_key(|f| version_key(&f.version)) {
         firmware_url = fw.attachment_id().map(|id| format!("{base}{}", super::upload_path(id)));
-        update_firmware = device.firmware_update && device.firmware_version.as_deref() != Some(fw.version.as_str());
+        update_firmware = device.firmware_needs_update(fw);
+        if update_firmware && device.firmware_served_id != Some(fw.id) {
+            device.mark_firmware_served(pool, fw.id).await?;
+        }
     }
 
     Ok(Json(Display {

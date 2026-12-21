@@ -50,6 +50,8 @@ pub struct Device {
     pub scale_level: Option<String>,
     /// Custom firmware catalogue build this device updates to; `None` = official TRMNL firmware.
     pub firmware_target: Option<String>,
+    /// Firmware row last offered to the device; detects target switches at an unchanged version.
+    pub firmware_served_id: Option<i64>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }
@@ -92,6 +94,7 @@ impl Table for Device {
         "paused_at",
         "scale_level",
         "firmware_target",
+        "firmware_served_id",
         "created_at",
         "updated_at",
     ];
@@ -255,6 +258,19 @@ impl Device {
     }
 
     /// Find by `api_key`; with no attrs return the device, else update it (bumps `updated_at`). `None` if unknown.
+    pub fn firmware_needs_update(&self, fw: &super::firmware::Firmware) -> bool {
+        let switched = match self.firmware_served_id {
+            Some(id) => id != fw.id,
+            None => self.firmware_target.is_some(),
+        };
+        self.firmware_update && (self.firmware_version.as_deref() != Some(fw.version.as_str()) || switched)
+    }
+
+    pub async fn mark_firmware_served(&self, pool: &sqlx::SqlitePool, fw_id: i64) -> sqlx::Result<()> {
+        sqlx::query("UPDATE device SET firmware_served_id = ? WHERE id = ?").bind(fw_id).bind(self.id).execute(pool).await?;
+        Ok(())
+    }
+
     pub async fn update_by_api_key(conn: &mut sqlx::SqliteConnection, api_key: &str, a: &Attrs) -> sqlx::Result<Option<Self>> {
         let Some(device) = Self::find_by(&mut *conn, &attrs(serde_json::json!({ "api_key": api_key }))).await? else { return Ok(None) };
         if a.is_empty() { Ok(Some(device)) } else { Self::update(&mut *conn, device.id, a).await }

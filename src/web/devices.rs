@@ -415,6 +415,9 @@ pub(crate) fn validate(f: &Fields) -> Result<Attrs, Errors> {
     }
     if let Some(v) = f.get("firmware_target") {
         let v = v.trim();
+        if v.len() > 64 || !v.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
+            add_error(&mut e, "firmware_target", "is invalid (letters, digits, . _ - only, max 64)");
+        }
         a.insert("firmware_target".into(), if v.is_empty() { serde_json::Value::Null } else { v.into() });
     }
     if let Some(v) = f.get("scale_level") {

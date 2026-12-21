@@ -1,7 +1,8 @@
 //! Custom firmware catalogue (larapaper #355/#356): browse builds per target, download + sha256-verify into the firmware store.
 
 use std::{
-    sync::Mutex,
+    net::{IpAddr, SocketAddr},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -62,7 +63,44 @@ struct File {
 }
 
 fn https_ok(url: &str, allow_http: bool) -> bool {
-    reqwest::Url::parse(url).is_ok_and(|u| u.scheme() == "https" || (allow_http && u.scheme() == "http"))
+    reqwest::Url::parse(url).is_ok_and(|u| (u.scheme() == "https" || (allow_http && u.scheme() == "http")) && (allow_http || !u.host_str().is_some_and(literal_blocked)))
+}
+
+fn blocked_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => v.is_loopback() || v.is_private() || v.is_link_local() || v.is_unspecified() || v.is_broadcast() || v.is_multicast(),
+        IpAddr::V6(v) => {
+            let s = v.segments();
+            v.is_loopback() || v.is_unspecified() || v.is_multicast() || s[0] & 0xfe00 == 0xfc00 || s[0] & 0xffc0 == 0xfe80 || v.to_ipv4_mapped().is_some_and(|m| blocked_ip(IpAddr::V4(m)))
+        }
+    }
+}
+
+/// IP-literal hosts never reach the DNS resolver, so check them up front.
+fn literal_blocked(host: &str) -> bool {
+    host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok_and(blocked_ip)
+}
+
+/// Resolves normally but drops private/loopback/link-local addresses, so the check holds at connect time (and for redirects).
+struct PublicOnly;
+
+impl reqwest::dns::Resolve for PublicOnly {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async move {
+            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((name.as_str(), 0)).await?.filter(|a| !blocked_ip(a.ip())).collect();
+            if addrs.is_empty() {
+                return Err("blocked address".into());
+            }
+            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+fn host_allowed(state: &AppState, url: &str) -> bool {
+    let cfg = &state.config;
+    let host = reqwest::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+    let own = cfg.firmware_catalogue_url.as_deref().and_then(|c| reqwest::Url::parse(c).ok()).and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+    host.is_some_and(|h| Some(&h) == own.as_ref() || cfg.firmware_catalogue_host_allowlist.iter().any(|a| a.eq_ignore_ascii_case(&h)))
 }
 
 /// One OTA build (`*application.bin`) per successful target; entries with a non-https URL or a bad digest are dropped.
@@ -87,19 +125,29 @@ async fn fetch(state: &AppState, url: &str, max: usize) -> Result<Vec<u8>, Strin
     if !https_ok(url, allow_http) {
         return Err("Invalid scheme (use HTTPS)".into());
     }
-    let client = reqwest::Client::builder()
+    let mut client = reqwest::Client::builder();
+    if !allow_http {
+        client = client.dns_resolver(Arc::new(PublicOnly));
+    }
+    let client = client
         .connect_timeout(Duration::from_secs(cfg.http_timeout_connect.max(1)))
         .read_timeout(Duration::from_secs(cfg.http_timeout_read.max(1)))
         .timeout(Duration::from_secs(120))
         .redirect(reqwest::redirect::Policy::custom(move |a| if a.previous().len() < 5 && https_ok(a.url().as_str(), allow_http) { a.follow() } else { a.stop() }))
         .build()
-        .map_err(|e| e.to_string())?;
-    let mut res = client.get(url).send().await.map_err(|e| e.to_string())?;
+        .map_err(|_| "Request failed".to_owned())?;
+    let mut res = client.get(url).send().await.map_err(|e| {
+        tracing::warn!("firmware catalogue request failed: {e}");
+        "Request failed".to_owned()
+    })?;
     if !res.status().is_success() {
         return Err(format!("HTTP {}", res.status()));
     }
     let mut buf = vec![];
-    while let Some(chunk) = res.chunk().await.map_err(|e| e.to_string())? {
+    while let Some(chunk) = res.chunk().await.map_err(|e| {
+        tracing::warn!("firmware catalogue read failed: {e}");
+        "Download failed".to_owned()
+    })? {
         if buf.len() + chunk.len() > max {
             return Err("Response too large".into());
         }
@@ -120,7 +168,8 @@ async fn builds(state: &AppState) -> Result<Option<Vec<Build>>, String> {
         return Ok(Some(b.clone()));
     }
     let body = fetch(state, url, CATALOGUE_MAX_BYTES).await?;
-    let b = parse(&body, state.config.firmware_catalogue_allow_http)?;
+    let mut b = parse(&body, state.config.firmware_catalogue_allow_http)?;
+    b.retain(|x| host_allowed(state, &x.url));
     *CACHE.lock().unwrap() = Some((url.to_owned(), Instant::now(), b.clone()));
     Ok(Some(b))
 }
@@ -133,9 +182,11 @@ fn version_of(tag: &str) -> Option<&str> {
 
 /// Download, verify and store one build as firmware for its target. Returns the stored version.
 pub async fn install_build(state: &AppState, b: &Build) -> Result<String, String> {
+    static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let Ok(_guard) = BUSY.try_lock() else { return Err("Another install is in progress".into()) };
     let version = version_of(&b.tag).ok_or_else(|| format!("Unsupported version tag {}", b.tag))?.to_owned();
     let exists: Option<i64> =
-        sqlx::query_scalar("SELECT id FROM firmware WHERE target = ? AND version = ?").bind(&b.target).bind(&version).fetch_optional(&state.db).await.map_err(|e| e.to_string())?;
+        sqlx::query_scalar("SELECT id FROM firmware WHERE target = ? AND version = ?").bind(&b.target).bind(&version).fetch_optional(&state.db).await.map_err(|_| "Database error".to_owned())?;
     if exists.is_some() {
         return Err(format!("{} {version} is already installed", b.target));
     }
@@ -144,11 +195,15 @@ pub async fn install_build(state: &AppState, b: &Build) -> Result<String, String
         return Err("SHA-256 mismatch, download discarded".into());
     }
     let root = &state.config.public_root;
-    let id = storage::put(root, &bytes, "bin").map_err(|e| e.to_string())?;
+    let id = storage::put(root, &bytes, "bin").map_err(|_| "Storage error".to_owned())?;
     let data = json!({ "id": id, "storage": "store", "metadata": { "filename": format!("{}-{version}.bin", b.target), "size": bytes.len(), "mime_type": "application/octet-stream" } });
     if let Err(e) = Firmware::create_with_models(&state.db, &attrs(json!({ "version": version, "target": b.target, "attachment_data": data })), &[]).await {
         let _ = storage::delete(root, &id);
-        return Err(e.to_string());
+        if e.as_database_error().is_some_and(|d| d.is_unique_violation()) {
+            return Err(format!("{} {version} is already installed", b.target));
+        }
+        tracing::warn!("firmware catalogue insert failed: {e}");
+        return Err("Database error".into());
     }
     Ok(version)
 }
@@ -162,7 +217,7 @@ async fn body(c: &Ctx, target: &str, error: Option<String>) -> String {
     let mut targets: Vec<&str> = list.iter().map(|b| b.target.as_str()).collect();
     targets.sort();
     targets.dedup();
-    let opts: Vec<(String, String)> = std::iter::once((String::new(), "All targets".to_owned())).chain(targets.iter().map(|t| (t.to_string(), t.to_string()))).collect();
+    let opts: Vec<(String, String)> = std::iter::once(("All targets".to_owned(), String::new())).chain(targets.iter().map(|t| (t.to_string(), t.to_string()))).collect();
     let filter = format!(
         r#"<form action="/firmware/catalogue" method="get" class="bit-form">{}<button type="submit" class="bit-button">Filter</button></form>"#,
         select("catalogue_target", "target", &opts, target, "")
@@ -172,7 +227,7 @@ async fn body(c: &Ctx, target: &str, error: Option<String>) -> String {
         .filter(|b| target.is_empty() || b.target == target)
         .map(|b| {
             format!(
-                r#"<li>{} {} <form action="/firmware/catalogue" method="post" style="display:inline">{}<input type="hidden" name="target" value="{}"><input type="hidden" name="tag" value="{}"><button type="submit" class="bit-button">Install</button></form></li>"#,
+                r#"<li>{} {} <form action="/firmware/catalogue" method="post" style="display:inline" onsubmit="return confirm('Install this third-party firmware? Its checksum comes from the catalogue, so you are trusting the catalogue publisher.')">{}<input type="hidden" name="target" value="{}"><input type="hidden" name="tag" value="{}"><button type="submit" class="bit-button">Install</button></form></li>"#,
                 esc(&b.target),
                 esc(&b.tag),
                 c.form_fields(None),

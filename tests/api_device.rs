@@ -255,7 +255,7 @@ async fn display_reports_firmware_update() {
     sqlx::query("INSERT INTO firmware (version, attachment_data) VALUES ('2.0.0', '{\"id\":\"abc.bin\",\"storage\":\"store\",\"metadata\":{}}')").execute(t.pool()).await.unwrap();
     sqlx::query("INSERT INTO firmware_model (firmware_id, model_id) SELECT id, ? FROM firmware").bind(d.model_id).execute(t.pool()).await.unwrap();
     let body = body_json(call(&t, "/api/display", &[("Access-Token", &key)]).await).await;
-    assert_eq!(body["update_firmware"], true);
+    assert_eq!(body["update_firmware"], true, "{body}");
     assert!(body["firmware_url"].as_str().unwrap().ends_with("/uploads/abc.bin"));
 }
 
@@ -272,7 +272,35 @@ async fn display_uses_firmware_target() {
     sqlx::query("UPDATE device SET firmware_target = 'X'").execute(t.pool()).await.unwrap();
     let body = body_json(call(&t, "/api/display", &[("Access-Token", &key)]).await).await;
     assert!(body["firmware_url"].as_str().unwrap().ends_with("/uploads/cus.bin"));
-    assert_eq!(body["update_firmware"], true);
+    assert_eq!(body["update_firmware"], true, "{body}");
+}
+
+#[tokio::test]
+async fn display_target_switch_at_same_version() {
+    let t = Env::new(true).await;
+    let (key, id) = api_key(&t).await;
+    for (tg, fid) in [("A", "a.bin"), ("B", "b.bin")] {
+        sqlx::query("INSERT INTO firmware (version, target, attachment_data) VALUES ('1.8.22', ?, ?)")
+            .bind(tg)
+            .bind(format!("{{\"id\":\"{fid}\",\"storage\":\"store\",\"metadata\":{{}}}}"))
+            .execute(t.pool())
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE device SET firmware_version = '1.8.22', firmware_target = 'A'").execute(t.pool()).await.unwrap();
+    let go = |uri: &'static str| {
+        let (t, key) = (&t, key.clone());
+        async move { body_json(call(t, uri, &[("Access-Token", &key)]).await).await }
+    };
+    let b = go("/api/display").await;
+    assert_eq!(b["update_firmware"], true);
+    assert!(b["firmware_url"].as_str().unwrap().ends_with("/uploads/a.bin"));
+    assert_eq!(go("/api/display").await["update_firmware"], false);
+    sqlx::query("UPDATE device SET firmware_target = 'B' WHERE id = ?").bind(id).execute(t.pool()).await.unwrap();
+    let b = go("/api/display").await;
+    assert_eq!(b["update_firmware"], true);
+    assert!(b["firmware_url"].as_str().unwrap().ends_with("/uploads/b.bin"));
+    assert_eq!(go("/api/display").await["update_firmware"], false);
 }
 
 fn log_item(n: i64) -> Value {

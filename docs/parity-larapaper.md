@@ -302,3 +302,11 @@ Firmware sends the button double-click as `special_function` (`true` = the devic
 Catalog installs record `extension.catalog_id` + `catalog_version` (content hash; the catalog has no versions). `POST /extensions/{id}/catalog_update` (Update button on installed catalog cards) re-downloads the recipe, snapshots the extension to `extension_backup`, and replaces `template`, `fields`, `static_body`, `description`; entered values are kept, new field defaults added. If field keynames were added/removed, a confirm step lists them first.
 
 Limits: no restore UI (snapshots are JSON rows); exchanges, per-size mashup templates, name/label/kind, and extensions installed before migration 0012 or via gallery are not updated; "required" is approximated by keyname set changes.
+
+## Custom firmware catalogue (larapaper #355/#356)
+
+Opt-in via `TRMNL_FIRMWARE_CATALOGUE_URL` (JSON catalogue, see maxexcloo/trmnl-builds). Devices opt in per device with `firmware_target`; others keep the official flow. Implemented in `src/web/firmware_catalogue.rs`, UI at `/firmware/catalogue`.
+
+Trust model: the SHA-256 digests come from the same catalogue as the binary URLs, so verification detects corruption and tampering in transit only, not a malicious or compromised catalogue publisher. Only point the URL at a publisher you trust. Binary URLs must be https and, by default, on the catalogue's own host; add more hosts with `TRMNL_FIRMWARE_CATALOGUE_HOST_ALLOWLIST` (comma-separated). Hosts resolving to loopback/private/link-local/unique-local/unspecified addresses are refused at connect time and on every redirect hop. Downloads are size-capped (catalogue 5 MiB, binary 16 MiB), time-limited, and one install runs at a time.
+
+Target switches at an unchanged version are detected through `device.firmware_served_id` (the firmware row last offered to the device).

@@ -41,6 +41,7 @@ async fn firmware_catalogue_browse_and_install() {
     .await;
     let r = b.get("/firmware/catalogue").await;
     assert!(r.contains("Good") && r.contains("Bad") && !r.contains("Short") && !r.contains("Ftp"), "{}", r.body);
+    assert!(r.contains(r#"<option value="">All targets</option>"#) || r.contains(r#"<option value="" selected>All targets</option>"#), "{}", r.body);
     let r = b.get("/firmware/catalogue?target=Good").await;
     assert!(r.contains(r#"name="tag" value="v1.8.22""#) && !r.contains(r#"name="target" value="Bad""#));
 
@@ -65,4 +66,29 @@ async fn firmware_catalogue_disabled_and_https_only() {
     assert!(b.get("/firmware/catalogue").await.contains("No firmware catalogue configured"));
     let mut b = Browser::logged_in_with(|c| c.firmware_catalogue_url = Some("http://127.0.0.1:1/c.json".into())).await;
     assert!(b.get("/firmware/catalogue").await.contains("Invalid scheme"));
+}
+
+#[tokio::test]
+async fn firmware_catalogue_host_allowlist_and_unique_index() {
+    let bin = b"X".to_vec();
+    let sha = hex::encode(Sha256::digest(&bin));
+    let cat = json!([{ "tag": "v1.0.0", "targets": [{ "target": "T", "status": "success", "files": [{ "name": "T-application.bin", "sha256": sha, "url": "http://localhost:1/a.bin" }] }] }]);
+    let url = serve(Router::new().route("/c.json", get(move || async move { axum::Json(cat) }))).await;
+    // binary host (localhost) differs from the catalogue host (127.0.0.1)
+    let mut b = Browser::logged_in_with(|c| {
+        c.firmware_catalogue_url = Some(format!("{url}/c.json"));
+        c.firmware_catalogue_allow_http = true;
+    })
+    .await;
+    assert!(!b.get("/firmware/catalogue").await.contains(r#"name="target" value="T""#));
+    let mut b = Browser::logged_in_with(|c| {
+        c.firmware_catalogue_url = Some(format!("{url}/c.json"));
+        c.firmware_catalogue_allow_http = true;
+        c.firmware_catalogue_host_allowlist = vec!["LOCALHOST".into()];
+    })
+    .await;
+    assert!(b.get("/firmware/catalogue").await.contains(r#"name="target" value="T""#));
+    let ins = "INSERT INTO firmware (version, target) VALUES ('1.0.0', 'T')";
+    sqlx::query(ins).execute(&b.state.db).await.unwrap();
+    assert!(sqlx::query(ins).execute(&b.state.db).await.is_err());
 }

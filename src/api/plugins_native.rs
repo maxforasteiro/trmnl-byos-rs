@@ -184,13 +184,17 @@ pub async fn current_screen(State(state): State<AppState>, headers: HeaderMap) -
     }
     .unwrap_or_default();
     let fw = linked.iter().max_by_key(|f| crate::models::firmware::version_key(&f.version));
+    let update = fw.is_some_and(|f| device.firmware_needs_update(f));
+    if let Some(f) = fw.filter(|f| update && device.firmware_served_id != Some(f.id)) {
+        let _ = device.mark_firmware_served(&state.db, f.id).await;
+    }
     Json(json!({
         "status": 200,
         "image_url": image_url,
         "filename": filename,
         "refresh_rate": device.refresh_rate_until_wake(now(), None),
         "reset_firmware": device.firmware_reset,
-        "update_firmware": fw.is_some_and(|f| device.firmware_update && device.firmware_version.as_deref() != Some(f.version.as_str())),
+        "update_firmware": update,
         "firmware_url": fw.and_then(|f| f.attachment_id()).map(|id| format!("{base}{}", upload_path(id))),
         "special_function": "sleep",
         "image_url_timeout": device.image_timeout,
