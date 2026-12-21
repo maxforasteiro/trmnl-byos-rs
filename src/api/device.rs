@@ -132,6 +132,7 @@ struct Display {
     temperature_profile: String,
     touchbar_mode: String,
     action: Option<String>,
+    special_function: Option<String>,
     playlist_image_names: Option<Vec<String>>,
 }
 
@@ -156,13 +157,20 @@ pub async fn display(State(state): State<AppState>, headers: HeaderMap) -> AppRe
     let device = Device::update_by_api_key(&mut conn, api_key, &sync).await?.ok_or_else(invalid_api_key)?;
     drop(conn);
 
-    let event = ["action", "wake_reason"].iter().find_map(|k| h.get(*k).and_then(Value::as_str)).map(str::to_owned);
+    // Firmware sends `special_function` (underscore): `true` means the device's configured command.
+    let special = headers.get("special_function").and_then(|v| v.to_str().ok()).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty() && v != "none");
+    let event = special
+        .as_deref()
+        .map(|v| if v == "true" { "button" } else { v })
+        .map(str::to_owned)
+        .or_else(|| ["action", "wake_reason"].iter().find_map(|k| h.get(*k).and_then(Value::as_str)).map(str::to_owned));
+    let configured = device.command.clone();
     let outcome = interrupts::interrupt(&state, &device, event.as_deref()).await?;
     let device = Device::find(pool, device.id).await?.ok_or_else(invalid_api_key)?;
     let base = base_url(&state, &headers);
 
     let (filename, path, action) = match outcome {
-        Ok(s) => (s.name_with_timestamp, s.path, event),
+        Ok(s) => (s.name_with_timestamp, s.path, if special.as_deref() == Some("true") { Some(configured.clone()) } else { event }),
         Err(message) => {
             let s = interrupts::Shown::screen(&interrupts::error_screen(&state, &device, &message).await?);
             (s.name, s.path, None)
@@ -191,6 +199,8 @@ pub async fn display(State(state): State<AppState>, headers: HeaderMap) -> AppRe
         temperature_profile: device.display_profile.clone(),
         touchbar_mode: device.touch_bar.clone(),
         action,
+        // Advertise the configured double-click function (firmware-recognized names only).
+        special_function: ["identify", "sleep", "restart_playlist", "rewind", "send_to_me", "guest_mode"].contains(&configured.as_str()).then_some(configured),
         playlist_image_names: None,
     })
     .into_response())

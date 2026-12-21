@@ -288,3 +288,7 @@ A and C in parallel -> B and D (D needs A/C schema only for template columns; B 
 * ImageMagick pipeline: keep the pure-Rust `image` pipeline.
 * Livewire/Flux UI: keep Terminus-style server-rendered HTML (`src/web/*`).
 * Redis/queue: keep SQLite jobs.
+
+## Underscore request headers (`special_function`)
+
+Firmware sends the button double-click as `special_function` (`true` = the device's configured command, otherwise a command name). nginx drops headers containing underscores by default: set `underscores_in_headers on;` in the proxy server block or the header never arrives.
