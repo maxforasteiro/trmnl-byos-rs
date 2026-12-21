@@ -484,7 +484,14 @@ async fn button_wake_falls_back_to_cached_screen_on_timeout() {
     let r = body_json(call(&t, "/api/display", &[("Access-Token", &key), ("Update-Source", "button")]).await).await;
     assert!(started.elapsed() < std::time::Duration::from_millis(2500));
     assert_eq!(r["filename"].as_str(), cached.as_deref());
-    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    // the detached render still reaches the renderer (the shared render semaphore may delay it)
+    for _ in 0..100 {
+        if calls.load(std::sync::atomic::Ordering::SeqCst) == 1 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("render never started");
 }
 
 #[tokio::test]
