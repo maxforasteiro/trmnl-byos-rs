@@ -282,6 +282,10 @@ Brief: sub-tasks, each landing separately: (1) personal API tokens (hashed, name
 ### Order of execution
 A and C in parallel -> B and D (D needs A/C schema only for template columns; B needs nothing but the importer) -> E -> F. WP-A depends on WP-C only for the iCal recipe; all other recipes are unblocked.
 
+### Fast refresh hint (larapaper#283)
+
+`device.fast_refresh` (default off, device form checkbox "Fast refresh hint (custom firmware only)") makes `/api/display` emit `"special_function": "fast_refresh"`. Stock TRMNL firmware (v1.8.16, `lib/trmnl/src/special_function.cpp` `parseSpecialFunction`) has no such value: it parses to `SF_NONE` and ignores it, so this only affects custom firmware or forks that parse it. Stock partial refresh is decided on-device (`src/display.cpp`) from image colours/bit depth, periodic full-refresh rules, compatibility mode and refresh interval; per the larapaper maintainer, select the TRMNL OG (1-bit) model to get it. `special_function` is a single optional string: when another configured special function is advertised (branch `fix/351-special-function`), that wins and `fast_refresh` is emitted only when none is advertised. The flag is writable through the management API but deliberately not returned in the device object, whose key order/tail (`width`, `height`) mirrors larapaper's resource and is pinned by `devices_crud`.
+
 ## 13. Explicit non-goals / differences to keep
 
 * Blade templates and `<x-trmnl::*>` components (PHP): not ported; Liquid only.

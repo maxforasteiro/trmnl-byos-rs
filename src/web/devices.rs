@@ -286,7 +286,7 @@ async fn form_body(c: &Ctx, d: Option<&Device>, f: &Fields, errors: &Errors) -> 
         input_row(errors, f, "device", "refresh_rate", "Refresh Rate", "number", "", r#"min="20""#),
         input_row(errors, f, "device", "image_timeout", "Image Timeout", "number", "", r#"min="0""#),
         field_checkbox(errors, "firmware_update", "device_firmware_update", "Firmware Update", Some("firmware_update"), bool_of("firmware_update"), "device[firmware_update]"),
-        field_checkbox(errors, "fast_refresh", "device_fast_refresh", "Fast Refresh", None, bool_of("fast_refresh"), "device[fast_refresh]"),
+        field_checkbox(errors, "fast_refresh", "device_fast_refresh", "Fast refresh hint (custom firmware only)", None, bool_of("fast_refresh"), "device[fast_refresh]"),
         field_checkbox(errors, "firmware_reset", "device_firmware_reset", "Firmware Reset", Some("firmware_reset"), bool_of("firmware_reset"), "device[firmware_reset]"),
         field_checkbox(
             errors,
