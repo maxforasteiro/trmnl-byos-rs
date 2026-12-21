@@ -295,13 +295,14 @@ async fn delete(w: Web, Path(id_s): Path<String>) -> R {
 }
 
 /// Own copy of a mashup item's screen (row + image file) so re-rendering one playlist never touches the other.
-async fn dup_screen(state: &AppState, conn: &mut sqlx::SqliteConnection, screen_id: i64, playlist_id: i64, item_id: i64) -> sqlx::Result<i64> {
+async fn dup_screen(state: &AppState, conn: &mut sqlx::SqliteConnection, written: &mut Vec<String>, screen_id: i64, playlist_id: i64, item_id: i64) -> sqlx::Result<i64> {
     let s = Screen::find(&mut *conn, screen_id).await?.ok_or(sqlx::Error::RowNotFound)?;
     let mut data = s.image_data.0.clone();
     if let Some(old) = s.image_id() {
         let root = &state.config.public_root;
         let ext = old.rsplit('.').next().unwrap_or("png");
         let new = crate::render::storage::read(root, old).and_then(|b| crate::render::storage::put(root, &b, ext)).map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
+        written.push(new.clone());
         data["id"] = new.into();
     }
     let name = format!("mashup-{}-{playlist_id}-{item_id}", chrono::Utc::now().timestamp_millis());
@@ -322,6 +323,7 @@ async fn clone(w: Web, Path(id_s): Path<String>, p: Params) -> R {
             return Ok(c.page("Clone Playlist", body));
         }
     };
+    let mut written = Vec::new();
     let result: sqlx::Result<()> = async {
         let mut tx = c.state.db.begin_with("BEGIN IMMEDIATE").await?;
         let copy = Playlist::create(&mut *tx, &a).await?;
@@ -332,7 +334,7 @@ async fn clone(w: Web, Path(id_s): Path<String>, p: Params) -> R {
                 a.remove(k);
             }
             if item.mashup.is_some() {
-                let sid = dup_screen(&c.state, &mut tx, item.screen_id, copy.id, item.id).await?;
+                let sid = dup_screen(&c.state, &mut tx, &mut written, item.screen_id, copy.id, item.id).await?;
                 a.insert("screen_id".into(), sid.into());
             }
             let n = PlaylistItem::create_with_position(&mut *tx, copy.id, 1, &a).await?;
@@ -346,6 +348,11 @@ async fn clone(w: Web, Path(id_s): Path<String>, p: Params) -> R {
         tx.commit().await
     }
     .await;
+    if result.is_err() {
+        for id in &written {
+            let _ = crate::render::storage::delete(&c.state.config.public_root, id);
+        }
+    }
     match result {
         Ok(()) => Ok(c.redirect("/playlists")),
         Err(e) => match unique_errors(&e) {

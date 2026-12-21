@@ -105,3 +105,42 @@ async fn playlists_flow() {
     let copy: i64 = sqlx::query_scalar("SELECT id FROM playlist WHERE name='copy'").fetch_one(&b.state.db).await.unwrap();
     assert!(b.get(&format!("/playlists/{copy}/screens")).await.contains("htmx-slide"));
 }
+
+#[tokio::test]
+async fn clone_copies_mashup_image_and_cleans_up_on_failure() {
+    let mut b = Browser::logged_in().await;
+    let root = b.state.config.public_root.clone();
+    let uploads = || std::fs::read_dir(root.join("uploads")).map(|d| d.filter_map(|e| e.ok()).filter(|e| e.path().is_file()).count()).unwrap_or(0);
+    b.htmx_post("/playlists", &[("playlist[label]", "Main"), ("playlist[name]", "main"), ("playlist[mode]", "manual")]).await;
+    let pid: i64 = sqlx::query_scalar("SELECT id FROM playlist WHERE name='main'").fetch_one(&b.state.db).await.unwrap();
+    let mid: i64 = sqlx::query_scalar("SELECT id FROM model ORDER BY label LIMIT 1").fetch_one(&b.state.db).await.unwrap();
+    let mashup = r#"{"layout":"full","extension_ids":[1],"name":"m"}"#;
+    let db = b.state.db.clone();
+    let add = |sid: i64, pos: i64| sqlx::query("INSERT INTO playlist_item (playlist_id, screen_id, position, mashup) VALUES (?, ?, ?, ?)").bind(pid).bind(sid).bind(pos).bind(mashup).execute(&db);
+
+    let id = trmnl_byos::render::storage::put(&root, b"png-bytes", "png").unwrap();
+    let data = format!(r#"{{"id":"{id}","storage":"store","metadata":{{"filename":"a.png"}}}}"#);
+    let s1: i64 = sqlx::query_scalar("INSERT INTO screen (model_id, label, name, image_data) VALUES (?, 'A', 'a', ?) RETURNING id").bind(mid).bind(data).fetch_one(&b.state.db).await.unwrap();
+    add(s1, 1).await.unwrap();
+    let before = uploads();
+    b.post(&format!("/playlists/{pid}/clone"), &[("playlist[label]", "C"), ("playlist[name]", "c"), ("playlist[mode]", "manual")]).await;
+    let cloned: String =
+        sqlx::query_scalar("SELECT json_extract(image_data, '$.id') FROM screen WHERE id = (SELECT screen_id FROM playlist_item WHERE playlist_id = (SELECT id FROM playlist WHERE name='c'))")
+            .fetch_one(&b.state.db)
+            .await
+            .unwrap();
+    assert_ne!(cloned, id);
+    assert_eq!(std::fs::read(root.join("uploads").join(&cloned)).unwrap(), b"png-bytes");
+    assert_eq!(uploads(), before + 1);
+
+    // second item references a missing file: clone fails, no new files remain
+    let missing = format!("{}.png", "0".repeat(32));
+    let data = format!(r#"{{"id":"{missing}","storage":"store","metadata":{{"filename":"b.png"}}}}"#);
+    let s2: i64 = sqlx::query_scalar("INSERT INTO screen (model_id, label, name, image_data) VALUES (?, 'B', 'b', ?) RETURNING id").bind(mid).bind(data).fetch_one(&b.state.db).await.unwrap();
+    add(s2, 2).await.unwrap();
+    let before = uploads();
+    b.post(&format!("/playlists/{pid}/clone"), &[("playlist[label]", "D"), ("playlist[name]", "d"), ("playlist[mode]", "manual")]).await;
+    assert_eq!(uploads(), before);
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM playlist WHERE name='d'").fetch_one(&b.state.db).await.unwrap();
+    assert_eq!(n, 0);
+}
