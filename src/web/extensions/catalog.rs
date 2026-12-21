@@ -133,7 +133,7 @@ pub async fn update(w: Web, Path(id_s): Path<String>, p: Params) -> R {
         Done,
     }
     let result: sqlx::Result<Outcome> = async {
-        let mut tx = c.state.db.begin().await?;
+        let mut tx = c.state.db.begin_with("BEGIN IMMEDIATE").await?;
         let x = Extension::find(&mut *tx, id).await?.ok_or(sqlx::Error::RowNotFound)?;
         if x.catalog_version.as_deref() == Some(&version) {
             return Ok(Outcome::UpToDate);
