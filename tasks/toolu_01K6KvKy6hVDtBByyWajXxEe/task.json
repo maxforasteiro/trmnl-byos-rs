@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01K6KvKy6hVDtBByyWajXxEe",
+  "agent_id": "ses_d683e1ba8ffe3WA1MQA2eGy8iQ",
+  "subagent_type": "general",
+  "task_description": "#281 manual refresh",
+  "token_usage": {
+    "input_tokens": 34,
+    "cache_creation_tokens": 17098,
+    "cache_read_tokens": 430773,
+    "output_tokens": 3512,
+    "api_call_count": 15
+  },
+  "started_at": "2026-12-21T09:39:56.247+01:00",
+  "completed_at": "2026-12-21T09:49:11.319372+01:00"
+}
