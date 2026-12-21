@@ -21,6 +21,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/playlists", get(index).post(create))
         .route("/playlists/new", get(new))
+        .route("/playlists/reorder", post(reorder))
         .route("/playlists/{id}", get(show).put(update).delete(delete))
         .route("/playlists/{id}/edit", get(edit))
         .route("/playlists/{id}/clone/new", get(clone_form))
@@ -80,7 +81,7 @@ async fn index_body(c: &Ctx, query: &str) -> sqlx::Result<String> {
         cards.push(card(pl.id, "playlist", &inner));
     }
     let tips: &[&str] = if cards.is_empty() { &[] } else { TIPS };
-    Ok(index_page(Index {
+    let page = index_page(Index {
         class: "page-playlists",
         title: "Playlists",
         actions: search_gallery("/playlists", query) + &action_new("/playlists/new"),
@@ -88,7 +89,22 @@ async fn index_body(c: &Ctx, query: &str) -> sqlx::Result<String> {
         empty: "No playlists found.",
         tips,
         popovers: popover("playlists/index", "overview"),
-    }))
+    });
+    if query.is_empty() && !list.is_empty() {
+        return Ok(page + &format!(r#"<script>{REORDER_JS}</script>"#).replace("CSRF", c.csrf()));
+    }
+    Ok(page)
+}
+
+/// Drag-and-drop reorder: POSTs the new id order to /playlists/reorder.
+const REORDER_JS: &str = r#"(()=>{const g=document.querySelector('.page-playlists .bit-gallery');if(!g||g.dataset.dnd)return;g.dataset.dnd=1;let d;
+g.querySelectorAll('li').forEach(li=>{li.draggable=true;li.ondragstart=()=>{d=li};
+li.ondragover=e=>{e.preventDefault();if(!d||d===li)return;const r=li.getBoundingClientRect();g.insertBefore(d,e.clientY<r.top+r.height/2?li:li.nextSibling)};
+li.ondragend=()=>{fetch('/playlists/reorder',{method:'POST',headers:{'X-CSRF-Token':'CSRF','Content-Type':'application/x-www-form-urlencoded'},body:[...g.children].map(c=>'ids[]='+c.id).join('&')});d=null}})})();"#;
+
+async fn reorder(w: Web, p: Params) -> R {
+    Playlist::reorder(&w.state.db, &p.ids("ids")).await?;
+    Ok(w.0.empty())
 }
 
 async fn index(w: Web, p: Params) -> R {

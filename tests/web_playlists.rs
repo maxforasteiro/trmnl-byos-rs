@@ -150,3 +150,21 @@ async fn clone_copies_mashup_image_and_cleans_up_on_failure() {
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM playlist WHERE name='d'").fetch_one(&b.state.db).await.unwrap();
     assert_eq!(n, 0);
 }
+
+#[tokio::test]
+async fn playlists_reorder() {
+    let mut b = Browser::logged_in().await;
+    for n in ["a", "b", "c"] {
+        b.post("/playlists", &[("playlist[label]", n), ("playlist[name]", n), ("playlist[mode]", "manual")]).await;
+    }
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM playlist ORDER BY id").fetch_all(&b.state.db).await.unwrap();
+    let body = b.get("/playlists").await.body;
+    assert!(body.contains("/playlists/reorder"));
+    let (x, y, z) = (ids[0].to_string(), ids[1].to_string(), ids[2].to_string());
+    b.post("/playlists/reorder", &[("ids[]", &z), ("ids[]", &x), ("ids[]", &y)]).await;
+    let labels: Vec<String> = trmnl_byos::models::playlist::Playlist::all(&b.state.db).await.unwrap().into_iter().map(|p| p.label).collect();
+    assert_eq!(labels, ["c", "a", "b"]);
+    b.post("/playlists", &[("playlist[label]", "d"), ("playlist[name]", "d"), ("playlist[mode]", "manual")]).await;
+    let labels: Vec<String> = trmnl_byos::models::playlist::Playlist::all(&b.state.db).await.unwrap().into_iter().map(|p| p.label).collect();
+    assert_eq!(labels, ["c", "a", "b", "d"]);
+}

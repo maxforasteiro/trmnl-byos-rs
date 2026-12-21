@@ -20,10 +20,22 @@ pub struct Playlist {
 impl Table for Playlist {
     const TABLE: &'static str = "playlist";
     const COLUMNS: &'static [&'static str] = &["name", "label", "current_item_id", "mode", "created_at", "updated_at"];
+    // New playlists have NULL position and sort last.
+    const ORDER: &'static str = "position IS NULL, position ASC, created_at ASC";
+    const ORDER_WHERE: &'static str = "position IS NULL, position ASC, created_at ASC";
 }
 crud!(Playlist);
 
 impl Playlist {
+    /// Set `position` to the index (1-based) of each id in `ids`.
+    pub async fn reorder(pool: &SqlitePool, ids: &[i64]) -> sqlx::Result<()> {
+        let mut tx = pool.begin().await?;
+        for (i, id) in ids.iter().enumerate() {
+            sqlx::query("UPDATE playlist SET position = ? WHERE id = ?").bind(i as i64 + 1).bind(id).execute(&mut *tx).await?;
+        }
+        tx.commit().await
+    }
+
     pub fn automatic(&self) -> bool {
         self.mode == "automatic"
     }
