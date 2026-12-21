@@ -68,10 +68,27 @@ fn https_ok(url: &str, allow_http: bool) -> bool {
 
 fn blocked_ip(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(v) => v.is_loopback() || v.is_private() || v.is_link_local() || v.is_unspecified() || v.is_broadcast() || v.is_multicast(),
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            v.is_loopback()
+                || v.is_private()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_broadcast()
+                || v.is_multicast()
+                || (o[0] == 100 && o[1] & 0xc0 == 0x40)
+                || o[..3] == [192, 0, 0]
+                || (o[0] == 198 && o[1] & 0xfe == 18)
+        }
         IpAddr::V6(v) => {
             let s = v.segments();
-            v.is_loopback() || v.is_unspecified() || v.is_multicast() || s[0] & 0xfe00 == 0xfc00 || s[0] & 0xffc0 == 0xfe80 || v.to_ipv4_mapped().is_some_and(|m| blocked_ip(IpAddr::V4(m)))
+            v.is_loopback()
+                || v.is_unspecified()
+                || v.is_multicast()
+                || s[0] & 0xfe00 == 0xfc00
+                || s[0] & 0xffc0 == 0xfe80
+                || (s[0] == 0x64 && s[1] == 0xff9b && s[2..6] == [0; 4])
+                || v.to_ipv4_mapped().is_some_and(|m| blocked_ip(IpAddr::V4(m)))
         }
     }
 }
@@ -96,11 +113,15 @@ impl reqwest::dns::Resolve for PublicOnly {
     }
 }
 
-fn host_allowed(state: &AppState, url: &str) -> bool {
+/// Hosts binaries may come from, including redirect hops: the catalogue's own host plus the configured allowlist.
+fn allowed_hosts(state: &AppState) -> Vec<String> {
     let cfg = &state.config;
-    let host = reqwest::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
     let own = cfg.firmware_catalogue_url.as_deref().and_then(|c| reqwest::Url::parse(c).ok()).and_then(|u| u.host_str().map(str::to_ascii_lowercase));
-    host.is_some_and(|h| Some(&h) == own.as_ref() || cfg.firmware_catalogue_host_allowlist.iter().any(|a| a.eq_ignore_ascii_case(&h)))
+    own.into_iter().chain(cfg.firmware_catalogue_host_allowlist.iter().map(|a| a.to_ascii_lowercase())).collect()
+}
+
+fn host_in(hosts: &[String], url: &str) -> bool {
+    reqwest::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).is_some_and(|h| hosts.contains(&h))
 }
 
 /// One OTA build (`*application.bin`) per successful target; entries with a non-https URL or a bad digest are dropped.
@@ -119,13 +140,17 @@ pub fn parse(json: &[u8], allow_http: bool) -> Result<Vec<Build>, String> {
 }
 
 /// GET with timeouts, a byte cap, https-only (including redirects) and a status check.
-async fn fetch(state: &AppState, url: &str, max: usize) -> Result<Vec<u8>, String> {
+async fn fetch(state: &AppState, url: &str, max: usize, hosts: Option<Vec<String>>) -> Result<Vec<u8>, String> {
     let cfg = &state.config;
     let allow_http = cfg.firmware_catalogue_allow_http;
     if !https_ok(url, allow_http) {
         return Err("Invalid scheme (use HTTPS)".into());
     }
-    let mut client = reqwest::Client::builder();
+    if hosts.as_deref().is_some_and(|h| !host_in(h, url)) {
+        return Err("Host not allowed".into());
+    }
+    // no_proxy: a proxy would resolve names itself and bypass the address filter.
+    let mut client = reqwest::Client::builder().no_proxy();
     if !allow_http {
         client = client.dns_resolver(Arc::new(PublicOnly));
     }
@@ -133,7 +158,10 @@ async fn fetch(state: &AppState, url: &str, max: usize) -> Result<Vec<u8>, Strin
         .connect_timeout(Duration::from_secs(cfg.http_timeout_connect.max(1)))
         .read_timeout(Duration::from_secs(cfg.http_timeout_read.max(1)))
         .timeout(Duration::from_secs(120))
-        .redirect(reqwest::redirect::Policy::custom(move |a| if a.previous().len() < 5 && https_ok(a.url().as_str(), allow_http) { a.follow() } else { a.stop() }))
+        .redirect(reqwest::redirect::Policy::custom(move |a| {
+            let host_ok = hosts.as_deref().is_none_or(|h| host_in(h, a.url().as_str()));
+            if a.previous().len() < 5 && host_ok && https_ok(a.url().as_str(), allow_http) { a.follow() } else { a.stop() }
+        }))
         .build()
         .map_err(|_| "Request failed".to_owned())?;
     let mut res = client.get(url).send().await.map_err(|e| {
@@ -160,6 +188,15 @@ static CACHE: Mutex<Option<(String, Instant, Vec<Build>)>> = Mutex::new(None);
 
 /// `Ok(None)` when no catalogue URL is configured.
 async fn builds(state: &AppState) -> Result<Option<Vec<Build>>, String> {
+    let hosts = allowed_hosts(state);
+    Ok(raw_builds(state).await?.map(|mut b| {
+        b.retain(|x| host_in(&hosts, &x.url));
+        b
+    }))
+}
+
+/// Unfiltered parsed catalogue (cached); host filtering depends on config so it happens after the cache.
+async fn raw_builds(state: &AppState) -> Result<Option<Vec<Build>>, String> {
     let Some(url) = state.config.firmware_catalogue_url.as_deref().filter(|u| !u.is_empty()) else { return Ok(None) };
     if let Some((u, at, b)) = CACHE.lock().unwrap().as_ref()
         && u == url
@@ -167,9 +204,8 @@ async fn builds(state: &AppState) -> Result<Option<Vec<Build>>, String> {
     {
         return Ok(Some(b.clone()));
     }
-    let body = fetch(state, url, CATALOGUE_MAX_BYTES).await?;
-    let mut b = parse(&body, state.config.firmware_catalogue_allow_http)?;
-    b.retain(|x| host_allowed(state, &x.url));
+    let body = fetch(state, url, CATALOGUE_MAX_BYTES, None).await?;
+    let b = parse(&body, state.config.firmware_catalogue_allow_http)?;
     *CACHE.lock().unwrap() = Some((url.to_owned(), Instant::now(), b.clone()));
     Ok(Some(b))
 }
@@ -190,7 +226,7 @@ pub async fn install_build(state: &AppState, b: &Build) -> Result<String, String
     if exists.is_some() {
         return Err(format!("{} {version} is already installed", b.target));
     }
-    let bytes = fetch(state, &b.url, BINARY_MAX_BYTES).await?;
+    let bytes = fetch(state, &b.url, BINARY_MAX_BYTES, Some(allowed_hosts(state))).await?;
     if hex::encode(Sha256::digest(&bytes)) != b.sha256 {
         return Err("SHA-256 mismatch, download discarded".into());
     }

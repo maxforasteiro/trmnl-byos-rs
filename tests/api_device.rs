@@ -288,19 +288,34 @@ async fn display_target_switch_at_same_version() {
             .unwrap();
     }
     sqlx::query("UPDATE device SET firmware_version = '1.8.22', firmware_target = 'A'").execute(t.pool()).await.unwrap();
-    let go = |uri: &'static str| {
-        let (t, key) = (&t, key.clone());
-        async move { body_json(call(t, uri, &[("Access-Token", &key)]).await).await }
-    };
-    let b = go("/api/display").await;
-    assert_eq!(b["update_firmware"], true);
-    assert!(b["firmware_url"].as_str().unwrap().ends_with("/uploads/a.bin"));
-    assert_eq!(go("/api/display").await["update_firmware"], false);
+    let display = || async { body_json(call(&t, "/api/display", &[("Access-Token", &key)]).await).await };
+    let current = || async { body_json(call(&t, "/api/current_screen", &[("Access-Token", &key)]).await).await };
+
+    // current_screen reports the update but never consumes the offer
+    assert_eq!(current().await["update_firmware"], true);
+    assert_eq!(current().await["update_firmware"], true);
+    let served: Option<i64> = sqlx::query_scalar("SELECT firmware_served_id FROM device").fetch_one(t.pool()).await.unwrap();
+    assert_eq!(served, None);
+
+    // lost responses: the offer repeats until the cap, then stops
+    for n in 1..=3 {
+        let b = display().await;
+        assert_eq!(b["update_firmware"], true, "offer {n}: {b}");
+        assert!(b["firmware_url"].as_str().unwrap().ends_with("/uploads/a.bin"));
+    }
+    assert_eq!(display().await["update_firmware"], false);
+    assert_eq!(current().await["update_firmware"], false);
+
+    // switching target restarts the window
     sqlx::query("UPDATE device SET firmware_target = 'B' WHERE id = ?").bind(id).execute(t.pool()).await.unwrap();
-    let b = go("/api/display").await;
+    let b = display().await;
     assert_eq!(b["update_firmware"], true);
     assert!(b["firmware_url"].as_str().unwrap().ends_with("/uploads/b.bin"));
-    assert_eq!(go("/api/display").await["update_firmware"], false);
+    assert_eq!(display().await["update_firmware"], true);
+
+    // the 24h window also ends the retries
+    sqlx::query("UPDATE device SET firmware_served_at = datetime('now', '-2 days')").execute(t.pool()).await.unwrap();
+    assert_eq!(display().await["update_firmware"], false);
 }
 
 fn log_item(n: i64) -> Value {

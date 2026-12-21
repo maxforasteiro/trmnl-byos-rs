@@ -92,3 +92,31 @@ async fn firmware_catalogue_host_allowlist_and_unique_index() {
     sqlx::query(ins).execute(&b.state.db).await.unwrap();
     assert!(sqlx::query(ins).execute(&b.state.db).await.is_err());
 }
+
+#[tokio::test]
+async fn firmware_catalogue_redirects_must_stay_on_allowed_hosts() {
+    let bin = b"REDIR".to_vec();
+    let sha = hex::encode(Sha256::digest(&bin));
+    let target = serve(Router::new().route("/a.bin", get(move || async move { bin }))).await.replace("127.0.0.1", "localhost");
+    let to = format!("{target}/a.bin");
+    let origin = serve(Router::new().route("/r.bin", get(move || async move { axum::response::Redirect::temporary(&to) }))).await;
+    let cat = json!([{ "tag": "v1.0.0", "targets": [{ "target": "R", "status": "success", "files": [{ "name": "R-application.bin", "sha256": sha, "url": format!("{origin}/r.bin") }] }] }]);
+    let url = serve(Router::new().route("/c.json", get(move || async move { axum::Json(cat) }))).await;
+    // catalogue and origin share the host 127.0.0.1; the redirect target (localhost) is not allowlisted
+    let mut b = Browser::logged_in_with(|c| {
+        c.firmware_catalogue_url = Some(format!("{url}/c.json"));
+        c.firmware_catalogue_allow_http = true;
+    })
+    .await;
+    let r = b.post("/firmware/catalogue", &[("target", "R"), ("tag", "v1.0.0")]).await;
+    assert_eq!(r.location(), "/firmware/catalogue");
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM firmware").fetch_one(&b.state.db).await.unwrap(), 0);
+    let mut b = Browser::logged_in_with(|c| {
+        c.firmware_catalogue_url = Some(format!("{url}/c.json"));
+        c.firmware_catalogue_allow_http = true;
+        c.firmware_catalogue_host_allowlist = vec!["localhost".into()];
+    })
+    .await;
+    let r = b.post("/firmware/catalogue", &[("target", "R"), ("tag", "v1.0.0")]).await;
+    assert_eq!(r.location(), "/firmware");
+}

@@ -184,10 +184,7 @@ pub async fn current_screen(State(state): State<AppState>, headers: HeaderMap) -
     }
     .unwrap_or_default();
     let fw = linked.iter().max_by_key(|f| crate::models::firmware::version_key(&f.version));
-    let update = fw.is_some_and(|f| device.firmware_needs_update(f));
-    if let Some(f) = fw.filter(|f| update && device.firmware_served_id != Some(f.id)) {
-        let _ = device.mark_firmware_served(&state.db, f.id).await;
-    }
+    let update = fw.is_some_and(|f| device.firmware_needs_update(f, now()));
     Json(json!({
         "status": 200,
         "image_url": image_url,
