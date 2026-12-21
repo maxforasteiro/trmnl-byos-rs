@@ -200,6 +200,7 @@ fn defaults_fields(model_id: Option<i64>) -> Fields {
         ("refresh_rate", "900".into()),
         ("image_timeout", "0".into()),
         ("firmware_update", "1".into()),
+        ("fast_refresh", "0".into()),
         ("screen_duration", "0".into()),
         ("command", "screen_forward".into()),
         ("model_id", model_id.map(|i| i.to_string()).unwrap_or_default()),
@@ -222,6 +223,7 @@ fn record_fields(d: &Device) -> Fields {
         ("refresh_rate", d.refresh_rate.to_string()),
         ("image_timeout", d.image_timeout.to_string()),
         ("firmware_update", b(d.firmware_update)),
+        ("fast_refresh", b(d.fast_refresh)),
         ("firmware_reset", b(d.firmware_reset)),
         ("display_compatibility", b(d.display_compatibility)),
         ("display_profile", d.display_profile.clone()),
@@ -261,7 +263,7 @@ async fn form_body(c: &Ctx, d: Option<&Device>, f: &Fields, errors: &Errors) -> 
     let scale_opts: Vec<(String, String)> =
         std::iter::once(("Default".to_owned(), String::new())).chain(crate::render::mashup::SCALE_LEVELS.iter().map(|s| (capitalize(s), (*s).to_owned()))).collect();
     let fieldset = format!(
-        r#"<fieldset class="column">{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}</fieldset>"#,
+        r#"<fieldset class="column">{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}</fieldset>"#,
         field(errors, "label", "device_label", "Label", None, &text_input("device_label", "device[label]", val(f, "label", ""), r#"autocomplete="off""#)),
         field(
             errors,
@@ -284,6 +286,7 @@ async fn form_body(c: &Ctx, d: Option<&Device>, f: &Fields, errors: &Errors) -> 
         input_row(errors, f, "device", "refresh_rate", "Refresh Rate", "number", "", r#"min="20""#),
         input_row(errors, f, "device", "image_timeout", "Image Timeout", "number", "", r#"min="0""#),
         field_checkbox(errors, "firmware_update", "device_firmware_update", "Firmware Update", Some("firmware_update"), bool_of("firmware_update"), "device[firmware_update]"),
+        field_checkbox(errors, "fast_refresh", "device_fast_refresh", "Fast refresh hint (custom firmware only)", None, bool_of("fast_refresh"), "device[fast_refresh]"),
         field_checkbox(errors, "firmware_reset", "device_firmware_reset", "Firmware Reset", Some("firmware_reset"), bool_of("firmware_reset"), "device[firmware_reset]"),
         field_checkbox(
             errors,
@@ -398,7 +401,7 @@ pub(crate) fn validate(f: &Fields) -> Result<Attrs, Errors> {
             }
         }
     }
-    for k in ["firmware_update", "firmware_reset", "display_compatibility"] {
+    for k in ["firmware_update", "fast_refresh", "firmware_reset", "display_compatibility"] {
         if f.contains_key(k) {
             a.insert(k.into(), bool_param(f, k).into());
         }

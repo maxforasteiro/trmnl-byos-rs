@@ -200,7 +200,11 @@ pub async fn display(State(state): State<AppState>, headers: HeaderMap) -> AppRe
         touchbar_mode: device.touch_bar.clone(),
         action,
         // Advertise the configured double-click function (firmware-recognized names only).
-        special_function: ["identify", "sleep", "restart_playlist", "rewind", "send_to_me", "guest_mode"].contains(&configured.as_str()).then_some(configured),
+        // A configured double-click function wins; fast_refresh is only a hint for custom firmware.
+        special_function: ["identify", "sleep", "restart_playlist", "rewind", "send_to_me", "guest_mode"]
+            .contains(&configured.as_str())
+            .then_some(configured)
+            .or_else(|| device.fast_refresh.then(|| "fast_refresh".to_owned())),
         playlist_image_names: None,
     })
     .into_response())
