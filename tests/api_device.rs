@@ -326,6 +326,17 @@ async fn display_target_switch_at_same_version() {
     // the 24h window also ends the retries
     sqlx::query("UPDATE device SET firmware_served_at = datetime('now', '-2 days')").execute(t.pool()).await.unwrap();
     assert_eq!(display().await["update_firmware"], false);
+
+    // back to official firmware (target NULL) at the same version is offered, bounded, then settles
+    sqlx::query("INSERT INTO firmware (version, attachment_data) VALUES ('1.8.22', '{\"id\":\"off.bin\",\"storage\":\"store\",\"metadata\":{}}')").execute(t.pool()).await.unwrap();
+    sqlx::query("INSERT INTO firmware_model (firmware_id, model_id) SELECT f.id, d.model_id FROM firmware f, device d WHERE f.target IS NULL").execute(t.pool()).await.unwrap();
+    sqlx::query("UPDATE device SET firmware_target = NULL WHERE id = ?").bind(id).execute(t.pool()).await.unwrap();
+    for n in 1..=3 {
+        let b = display().await;
+        assert_eq!(b["update_firmware"], true, "official offer {n}: {b}");
+        assert!(b["firmware_url"].as_str().unwrap().ends_with("/uploads/off.bin"));
+    }
+    assert_eq!(display().await["update_firmware"], false);
 }
 
 fn log_item(n: i64) -> Value {

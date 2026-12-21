@@ -277,7 +277,7 @@ impl Device {
         match self.firmware_served_id {
             Some(id) if id == fw.id => self.firmware_served_count < OFFER_CAP && self.firmware_served_at.is_some_and(|s| at - s < chrono::Duration::hours(OFFER_WINDOW_HOURS)),
             Some(_) => true,
-            None => self.firmware_target.is_some(),
+            None => self.firmware_target.is_some() || self.firmware_served_count < 0,
         }
     }
 
