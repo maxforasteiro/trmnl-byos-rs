@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01TZ9KxgXi6mwVm5VkrFxxfQ",
+  "agent_id": "ses_d683deabcffehxPivXsc1ddbLO",
+  "subagent_type": "general",
+  "task_description": "#356 hardening",
+  "token_usage": {
+    "input_tokens": 6,
+    "cache_creation_tokens": 3762,
+    "cache_read_tokens": 149604,
+    "output_tokens": 3276,
+    "api_call_count": 2
+  },
+  "started_at": "2026-12-21T09:55:23.371+01:00",
+  "completed_at": "2026-12-21T10:04:09.028948+01:00"
+}
