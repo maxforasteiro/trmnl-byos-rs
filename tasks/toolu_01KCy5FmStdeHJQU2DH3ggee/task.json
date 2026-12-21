@@ -1,0 +1,8 @@
+{
+  "tool_use_id": "toolu_01KCy5FmStdeHJQU2DH3ggee",
+  "agent_id": "ses_d683e46b2ffexRtlDGWn192y5m",
+  "subagent_type": "general",
+  "task_description": "#314 fix review finding",
+  "started_at": "2026-12-21T09:54:57.179+01:00",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}
