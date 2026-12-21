@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_019d3ZxZ25kBfgctk7pe7p7t",
+  "agent_id": "ses_d683e1049ffeZffbeKTTdAIdtN",
+  "subagent_type": "general",
+  "task_description": "#357 reorder playlists",
+  "token_usage": {
+    "input_tokens": 40,
+    "cache_creation_tokens": 26494,
+    "cache_read_tokens": 638944,
+    "output_tokens": 7121,
+    "api_call_count": 19
+  },
+  "started_at": "2026-12-21T09:39:59.158+01:00",
+  "completed_at": "2026-12-21T09:50:41.696477+01:00"
+}
