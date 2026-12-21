@@ -368,9 +368,20 @@ async fn form_page(c: &Ctx, mode: Mode, ext: Option<&Extension>, f: &Fields, ids
             let model = models.iter().find(|m| mids.contains(&m.id)).or_else(|| models.iter().find(|m| m.name == "og_plus")).or(models.first());
             let dev = dids.first().map(|d| d.to_string()).unwrap_or_default();
             let (mid, w, h) = model.map(|m| (m.id, m.width, m.height)).unwrap_or((0, 800, 480));
+            let dims = |d: &Device| models.iter().find(|m| m.id == d.model_id).map_or((w, h), |m| (m.width, m.height));
+            let options: String = devices
+                .iter()
+                .map(|d| {
+                    let (dw, dh) = dims(d);
+                    let sel = if dev == d.id.to_string() { " selected" } else { "" };
+                    format!(r#"<option value="{}" data-w="{dw}" data-h="{dh}"{sel}>{}</option>"#, d.id, esc(&d.label.clone().unwrap_or_else(|| format!("Device {}", d.id))))
+                })
+                .collect();
+            let (iw, ih) = devices.iter().find(|d| dev == d.id.to_string()).map_or((w, h), dims);
+            let src = if dev.is_empty() { format!("/extensions/{}/preview?model_id={mid}", x.id) } else { format!("/extensions/{}/preview?device_id={dev}", x.id) };
             let iframe = format!(
-                r#"<div class="bit-frame"><iframe title="Preview" src="/extensions/{}/preview?model_id={mid}&amp;device_id={dev}" sandbox="allow-scripts" allow="{ALLOW}" referrerpolicy="no-referrer" loading="lazy" width="{w}" height="{h}"></iframe></div>"#,
-                x.id
+                r#"<div x-data="{{dev: '{dev}', w: {iw}, h: {ih}}}"><label for="preview_device">Preview device</label><select id="preview_device" x-model="dev" @change="w = $event.target.selectedOptions[0].dataset.w; h = $event.target.selectedOptions[0].dataset.h"><option value="" data-w="{w}" data-h="{h}">Model default</option>{options}</select><div class="bit-frame"><iframe title="Preview" :src="dev ? '/extensions/{eid}/preview?device_id=' + dev : '/extensions/{eid}/preview?model_id={mid}'" :width="w" :height="h" src="{src}" sandbox="allow-scripts" allow="{ALLOW}" referrerpolicy="no-referrer" loading="lazy" width="{iw}" height="{ih}"></iframe></div></div>"#,
+                eid = x.id
             );
             let preview_pop = format!(
                 r#"<dialog id="popover-preview" class="bit-popover-content" popover="auto"><button type="button" class="close" popovertarget="popover-preview" popovertargetaction="hide" aria-label="Close dialog"><span aria-hidden="true">&times;</span><span class="screen_reader">Close</span></button>{iframe}</dialog>"#

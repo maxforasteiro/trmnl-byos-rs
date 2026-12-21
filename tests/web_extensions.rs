@@ -89,6 +89,34 @@ async fn extensions_flow() {
     assert_eq!(jobs, 1);
     let r = b.get(&format!("/extensions/{id}/preview?model_id={mid}")).await;
     assert!(r.headers.get("content-security-policy").unwrap().to_str().unwrap().ends_with("sandbox allow-scripts"));
+    let did: i64 = sqlx::query_scalar("INSERT INTO device (label, mac_address, api_key, model_id, scale_level) VALUES ('Kitchen', 'AA:BB:CC:DD:EE:02', 'k2', ?, 'large') RETURNING id")
+        .bind(mid.parse::<i64>().unwrap())
+        .fetch_one(&b.state.db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE extension SET template = '<div class=\"{{ extension.css_classes }}\">x</div>'").execute(&b.state.db).await.unwrap();
+    let r = b.get(&format!("/extensions/{id}/preview?device_id={did}")).await;
+    assert!(r.contains("screen--scale-large"), "{}", r.body);
+    assert!(!b.get(&format!("/extensions/{id}/preview?model_id={mid}")).await.contains("screen--scale-"));
+    let r = b.get(&format!("/extensions/{id}/edit")).await;
+    assert!(r.contains("id=\"preview_device\"") && r.contains("Kitchen"));
+    let (m2, n2, w2, h2): (i64, String, i64, i64) = sqlx::query_as("SELECT id, name, width, height FROM model WHERE id != ? AND name != (SELECT name FROM model WHERE id = ?) AND (width != (SELECT width FROM model WHERE id = ?) OR height != (SELECT height FROM model WHERE id = ?)) LIMIT 1")
+        .bind(mid.parse::<i64>().unwrap())
+        .bind(mid.parse::<i64>().unwrap())
+        .bind(mid.parse::<i64>().unwrap())
+        .bind(mid.parse::<i64>().unwrap())
+        .fetch_one(&b.state.db)
+        .await
+        .unwrap();
+    let did2: i64 = sqlx::query_scalar("INSERT INTO device (label, mac_address, api_key, model_id, scale_level) VALUES ('Hall', 'AA:BB:CC:DD:EE:03', 'k3', ?, NULL) RETURNING id")
+        .bind(m2)
+        .fetch_one(&b.state.db)
+        .await
+        .unwrap();
+    let r = b.get(&format!("/extensions/{id}/preview?device_id={did2}")).await;
+    assert!(r.contains(&format!("screen--{n2}")) && !r.contains("screen--scale-"), "{}", r.body);
+    let r = b.get(&format!("/extensions/{id}/edit")).await;
+    assert!(r.contains(&format!("<option value=\"{did2}\" data-w=\"{w2}\" data-h=\"{h2}\">Hall</option>")), "{}", r.body);
     let r = b.get(&format!("/extensions/{id}/export")).await;
     assert_eq!(r.headers.get("content-type").unwrap(), "application/zip");
     assert!(b.get(&format!("/extensions/{id}/clone/new")).await.contains("weather_clone"));
