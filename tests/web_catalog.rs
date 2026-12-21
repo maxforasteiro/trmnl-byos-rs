@@ -99,3 +99,49 @@ async fn gallery_sort_and_preview() {
     let r = b.get("/extensions/gallery/8").await;
     assert_eq!(r.location(), "/extensions/gallery");
 }
+
+fn plugin_zip(settings: &str, full: &str) -> Vec<u8> {
+    use std::io::Write;
+    let mut buf = std::io::Cursor::new(vec![]);
+    let mut z = zip::ZipWriter::new(&mut buf);
+    let o = zip::write::SimpleFileOptions::default();
+    for (n, b) in [("p/settings.yml", settings), ("p/full.liquid", full)] {
+        z.start_file(n, o).unwrap();
+        z.write_all(b.as_bytes()).unwrap();
+    }
+    z.finish().unwrap();
+    buf.into_inner()
+}
+
+#[tokio::test]
+async fn catalog_update() {
+    use std::sync::{Arc, Mutex};
+    let zip = Arc::new(Mutex::new(plugin_zip("name: Upd\nstrategy: static\ncustom_fields:\n  - keyname: a\n    default: x\n", "v1")));
+    let z = zip.clone();
+    let base = serve(Router::new().route("/z.zip", get(move || async move { z.lock().unwrap().clone() }))).await;
+    let yaml = format!("upd:\n  name: Upd\n  byos: {{byos_rs: {{compatibility: true}}}}\n  trmnlp: {{zip_url: '{base}/z.zip'}}\n");
+    let cat = serve(Router::new().route("/c.yaml", get(move || async move { yaml.clone() }))).await;
+    let mut b = Browser::logged_in_with(|c| c.catalog_url = format!("{cat}/c.yaml")).await;
+    b.post("/extensions/catalog", &[("id", "upd")]).await;
+    let id: i64 = sqlx::query_scalar("SELECT id FROM extension WHERE catalog_id = 'upd'").fetch_one(&b.state.db).await.unwrap();
+    assert!(b.get("/extensions/catalog").await.contains(&format!("/extensions/{id}/catalog_update")));
+    sqlx::query(r#"UPDATE extension SET data = '{"values":{"a":"mine"}}' WHERE id = ?"#).bind(id).execute(&b.state.db).await.unwrap();
+    let url = format!("/extensions/{id}/catalog_update");
+
+    b.post(&url, &[]).await;
+    assert!(b.get("/extensions/catalog").await.contains("already up to date"));
+
+    *zip.lock().unwrap() = plugin_zip("name: Upd\nstrategy: static\ncustom_fields:\n  - keyname: a\n    default: x\n  - keyname: b\n    default: y\n", "v2");
+    b.post(&url, &[]).await;
+    let page = b.get("/extensions/catalog").await;
+    assert!(page.contains("Settings fields changed") && page.contains("Added: b"));
+    assert_eq!(sqlx::query_scalar::<_, String>("SELECT template FROM extension WHERE id = ?").bind(id).fetch_one(&b.state.db).await.unwrap(), "v1");
+
+    b.post(&url, &[("confirm", "1")]).await;
+    assert!(b.get("/extensions/catalog").await.contains("Extension updated!"));
+    assert_eq!(sqlx::query_scalar::<_, String>("SELECT template FROM extension WHERE id = ?").bind(id).fetch_one(&b.state.db).await.unwrap(), "v2");
+    let data: String = sqlx::query_scalar("SELECT data FROM extension WHERE id = ?").bind(id).fetch_one(&b.state.db).await.unwrap();
+    assert!(data.contains(r#""a":"mine""#) && data.contains(r#""b":"y""#));
+    let snap: String = sqlx::query_scalar("SELECT snapshot FROM extension_backup WHERE extension_id = ?").bind(id).fetch_one(&b.state.db).await.unwrap();
+    assert!(snap.contains(r#""template":"v1""#));
+}

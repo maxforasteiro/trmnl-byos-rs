@@ -39,6 +39,7 @@ pub fn router() -> Router<AppState> {
         .route("/extensions/gallery", get(gallery::index).post(gallery::import))
         .route("/extensions/gallery/{id}", get(gallery::show))
         .route("/extensions/catalog", get(catalog::index).post(catalog::install))
+        .route("/extensions/{id}/catalog_update", post(catalog::update))
         .route("/extensions/{id}/edit", get(edit))
         .route("/extensions/{id}", axum::routing::put(update).delete(delete))
         .route("/extensions/{id}/build", post(build))

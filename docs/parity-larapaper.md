@@ -292,3 +292,9 @@ A and C in parallel -> B and D (D needs A/C schema only for template columns; B 
 ## Underscore request headers (`special_function`)
 
 Firmware sends the button double-click as `special_function` (`true` = the device's configured command, otherwise a command name). nginx drops headers containing underscores by default: set `underscores_in_headers on;` in the proxy server block or the header never arrives.
+
+## Catalog recipe update (larapaper #296, rs-only)
+
+Catalog installs record `extension.catalog_id` + `catalog_version` (content hash; the catalog has no versions). `POST /extensions/{id}/catalog_update` (Update button on installed catalog cards) re-downloads the recipe, snapshots the extension to `extension_backup`, and replaces `template`, `fields`, `static_body`, `description`; entered values are kept, new field defaults added. If field keynames were added/removed, a confirm step lists them first.
+
+Limits: no restore UI (snapshots are JSON rows); exchanges, per-size mashup templates, name/label/kind, and extensions installed before migration 0012 or via gallery are not updated; "required" is approximated by keyname set changes.

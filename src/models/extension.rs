@@ -38,6 +38,9 @@ pub struct Extension {
     pub template_shared: Option<String>,
     pub transform_language: Option<String>,
     pub transform_code: Option<String>,
+    /// Community catalog entry this extension was installed from, and the content hash installed/updated last.
+    pub catalog_id: Option<String>,
+    pub catalog_version: Option<String>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }
@@ -67,6 +70,8 @@ impl Table for Extension {
         "template_shared",
         "transform_language",
         "transform_code",
+        "catalog_id",
+        "catalog_version",
         "created_at",
         "updated_at",
     ];

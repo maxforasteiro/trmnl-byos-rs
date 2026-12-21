@@ -136,6 +136,28 @@ pub fn locate(files: Files, entry_path: Option<&str>) -> Result<Files, String> {
     Ok(files.into_iter().filter(|(n, _)| dir_of(n) == *dir).map(|(n, b)| (n.rsplit('/').next().unwrap_or(&n).to_owned(), b)).collect())
 }
 
+/// Content hash of a plugin's files; catalog entries carry no version, so this is what "updated" means.
+pub fn version(files: &[(String, Vec<u8>)]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut sorted: Vec<_> = files.iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut h = Sha256::new();
+    for (n, b) in sorted {
+        h.update(n.as_bytes());
+        h.update([0]);
+        h.update(b);
+        h.update([0]);
+    }
+    hex::encode(&h.finalize()[..8])
+}
+
+/// Field `keyname`s of a `custom_fields` list, sorted.
+pub fn field_keys(fields: &Value) -> Vec<String> {
+    let mut k: Vec<String> = fields.as_array().into_iter().flatten().filter_map(|f| f.get("keyname").and_then(Value::as_str)).map(str::to_owned).collect();
+    k.sort();
+    k
+}
+
 /// Terminus transformation of a TRMNL plugin (`settings.yml` + liquid templates) into extension attrs + exchanges.
 pub fn transform(files: &[(String, Vec<u8>)]) -> Result<(Attrs, Vec<Attrs>), String> {
     let get = |n: &str| files.iter().find(|(name, _)| name == n).map(|(_, b)| String::from_utf8_lossy(b).trim_start_matches('\u{feff}').to_owned());
