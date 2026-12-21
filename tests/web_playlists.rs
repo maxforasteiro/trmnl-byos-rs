@@ -168,3 +168,21 @@ async fn playlists_reorder() {
     let labels: Vec<String> = trmnl_byos::models::playlist::Playlist::all(&b.state.db).await.unwrap().into_iter().map(|p| p.label).collect();
     assert_eq!(labels, ["c", "a", "b", "d"]);
 }
+
+#[tokio::test]
+async fn playlists_reorder_validation() {
+    let mut b = Browser::logged_in().await;
+    for n in ["a", "b"] {
+        b.post("/playlists", &[("playlist[label]", n), ("playlist[name]", n), ("playlist[mode]", "manual")]).await;
+    }
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM playlist ORDER BY id").fetch_all(&b.state.db).await.unwrap();
+    let (x, y) = (ids[0].to_string(), ids[1].to_string());
+    let r = b.post("/playlists/reorder", &[("ids[]", &x), ("ids[]", &x)]).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let many: Vec<String> = (1..=501).map(|i| i.to_string()).collect();
+    let fields: Vec<(&str, &str)> = many.iter().map(|v| ("ids[]", v.as_str())).collect();
+    assert_eq!(b.post("/playlists/reorder", &fields).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    b.post("/playlists/reorder", &[("ids[]", "99999"), ("ids[]", &y), ("ids[]", &x)]).await;
+    let pos: Vec<(i64, i64)> = sqlx::query_as("SELECT id, position FROM playlist ORDER BY position").fetch_all(&b.state.db).await.unwrap();
+    assert_eq!(pos, [(ids[1], 1), (ids[0], 2)]);
+}

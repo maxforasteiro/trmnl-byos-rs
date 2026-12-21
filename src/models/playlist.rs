@@ -27,11 +27,14 @@ impl Table for Playlist {
 crud!(Playlist);
 
 impl Playlist {
-    /// Set `position` to the index (1-based) of each id in `ids`.
+    /// Set `position` to the 1-based rank of each existing id in `ids`; unknown ids are skipped.
     pub async fn reorder(pool: &SqlitePool, ids: &[i64]) -> sqlx::Result<()> {
         let mut tx = pool.begin().await?;
-        for (i, id) in ids.iter().enumerate() {
-            sqlx::query("UPDATE playlist SET position = ? WHERE id = ?").bind(i as i64 + 1).bind(id).execute(&mut *tx).await?;
+        let mut n = 0;
+        for id in ids {
+            if sqlx::query("UPDATE playlist SET position = ? WHERE id = ?").bind(n + 1).bind(id).execute(&mut *tx).await?.rows_affected() > 0 {
+                n += 1;
+            }
         }
         tx.commit().await
     }

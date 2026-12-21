@@ -91,6 +91,7 @@ async fn index_body(c: &Ctx, query: &str) -> sqlx::Result<String> {
         popovers: popover("playlists/index", "overview"),
     });
     if query.is_empty() && !list.is_empty() {
+        // The CSRF token is hex (auth::random_token), so it is safe inside a JS string.
         return Ok(page + &format!(r#"<script>{REORDER_JS}</script>"#).replace("CSRF", c.csrf()));
     }
     Ok(page)
@@ -103,7 +104,11 @@ li.ondragover=e=>{e.preventDefault();if(!d||d===li)return;const r=li.getBounding
 li.ondragend=()=>{fetch('/playlists/reorder',{method:'POST',headers:{'X-CSRF-Token':'CSRF','Content-Type':'application/x-www-form-urlencoded'},body:[...g.children].map(c=>'ids[]='+c.id).join('&')});d=null}})})();"#;
 
 async fn reorder(w: Web, p: Params) -> R {
-    Playlist::reorder(&w.state.db, &p.ids("ids")).await?;
+    let ids = p.ids("ids");
+    if ids.len() > 500 || ids.iter().collect::<std::collections::HashSet<_>>().len() != ids.len() {
+        return Err(WebErr::unprocessable());
+    }
+    Playlist::reorder(&w.state.db, &ids).await?;
     Ok(w.0.empty())
 }
 
