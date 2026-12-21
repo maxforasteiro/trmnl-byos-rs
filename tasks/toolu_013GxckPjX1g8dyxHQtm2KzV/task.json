@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_013GxckPjX1g8dyxHQtm2KzV",
+  "agent_id": "ses_d683e30d7ffeycGQ7Z6NIkG5G5",
+  "subagent_type": "general",
+  "task_description": "PR5 rebase",
+  "token_usage": {
+    "input_tokens": 10,
+    "cache_creation_tokens": 44401,
+    "cache_read_tokens": 124747,
+    "output_tokens": 931,
+    "api_call_count": 4
+  },
+  "started_at": "2026-12-21T10:39:01.863+01:00",
+  "completed_at": "2026-12-21T10:47:18.846985+01:00"
+}

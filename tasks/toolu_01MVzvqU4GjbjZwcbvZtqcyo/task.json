@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01MVzvqU4GjbjZwcbvZtqcyo",
+  "agent_id": "ses_d683e3b8cffegqFa88i7RxN6T7",
+  "subagent_type": "general",
+  "task_description": "PR4 rebase + bot comment",
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 40951,
+    "cache_read_tokens": 162193,
+    "output_tokens": 1932,
+    "api_call_count": 5
+  },
+  "started_at": "2026-12-21T10:38:59.193+01:00",
+  "completed_at": "2026-12-21T10:47:03.824663+01:00"
+}
