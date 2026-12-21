@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01JczbSnZpJDEfApMS3URNYT",
+  "agent_id": "ses_d683df81dffeZVfWrEDb9dRfW1",
+  "subagent_type": "general",
+  "task_description": "#268 #264 refresh overrides",
+  "token_usage": {
+    "input_tokens": 60,
+    "cache_creation_tokens": 57939,
+    "cache_read_tokens": 1442245,
+    "output_tokens": 14456,
+    "api_call_count": 29
+  },
+  "started_at": "2026-12-21T09:40:05.342+01:00",
+  "completed_at": "2026-12-21T09:52:40.039793+01:00"
+}
