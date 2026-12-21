@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01KC8sv8SxzChK73ZY9KLszL",
+  "agent_id": "ses_d682596e1ffedoD8yG6yR5NRsD",
+  "subagent_type": "qa-security",
+  "task_description": "Re-security #356",
+  "token_usage": {
+    "input_tokens": 10,
+    "cache_creation_tokens": 16449,
+    "cache_read_tokens": 27727,
+    "output_tokens": 1772,
+    "api_call_count": 4
+  },
+  "started_at": "2026-12-21T10:06:43.102+01:00",
+  "completed_at": "2026-12-21T10:07:01.868862+01:00"
+}

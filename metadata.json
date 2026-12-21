@@ -1,0 +1,47 @@
+{
+  "cli_version": "0.14.0",
+  "checkpoint_id": "01MABXPGHSDZ50W4CGQJ1X1K9D",
+  "strategy": "manual-commit",
+  "branch": "feat/283-fast-refresh",
+  "checkpoints_count": 5,
+  "files_touched": [
+    "docs/parity-larapaper.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 50,
+    "cache_creation_tokens": 44234,
+    "cache_read_tokens": 2135041,
+    "output_tokens": 8843,
+    "api_call_count": 15,
+    "subagent_tokens": {
+      "input_tokens": 218,
+      "cache_creation_tokens": 265670,
+      "cache_read_tokens": 901980,
+      "output_tokens": 17736,
+      "api_call_count": 74
+    }
+  },
+  "redaction": {
+    "replacements": 14,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 14,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
