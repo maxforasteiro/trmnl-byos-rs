@@ -21,6 +21,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/playlists", get(index).post(create))
         .route("/playlists/new", get(new))
+        .route("/playlists/reorder", post(reorder))
         .route("/playlists/{id}", get(show).put(update).delete(delete))
         .route("/playlists/{id}/edit", get(edit))
         .route("/playlists/{id}/clone/new", get(clone_form))
@@ -80,7 +81,7 @@ async fn index_body(c: &Ctx, query: &str) -> sqlx::Result<String> {
         cards.push(card(pl.id, "playlist", &inner));
     }
     let tips: &[&str] = if cards.is_empty() { &[] } else { TIPS };
-    Ok(index_page(Index {
+    let page = index_page(Index {
         class: "page-playlists",
         title: "Playlists",
         actions: search_gallery("/playlists", query) + &action_new("/playlists/new"),
@@ -88,7 +89,28 @@ async fn index_body(c: &Ctx, query: &str) -> sqlx::Result<String> {
         empty: "No playlists found.",
         tips,
         popovers: popover("playlists/index", "overview"),
-    }))
+    });
+    // The CSRF token is substituted JSON-escaped (hex today).
+    Ok(page + &format!(r#"<script>{REORDER_JS}</script>"#).replace("__TOKEN__", &serde_json::to_string(c.csrf()).unwrap_or_default()))
+}
+
+/// Drag-and-drop reorder: POSTs the new id order to /playlists/reorder. Delegated on `document` (search swaps
+/// only `.bit-gallery`); inert while a search query is active. Dragover swaps by DOM order (grid-safe, no geometry).
+const REORDER_JS: &str = r#"(()=>{window.reorderToken=__TOKEN__;if(window.reorderDnd)return;window.reorderDnd=1;let d;
+const li=e=>e.target.closest&&e.target.closest('.page-playlists .bit-gallery > li[id]');
+const on=()=>!(document.getElementById('search')||{}).value;
+document.addEventListener('mouseover',e=>{const l=li(e);if(l)l.draggable=on()});
+document.addEventListener('dragstart',e=>{d=on()?li(e):null;if(d){e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',d.id)}});
+document.addEventListener('dragover',e=>{const l=li(e);if(!d||!l)return;e.preventDefault();if(d===l||l.parentNode!==d.parentNode)return;l.parentNode.insertBefore(d,d.compareDocumentPosition(l)&4?l.nextSibling:l)});
+document.addEventListener('dragend',()=>{if(!d)return;const g=d.parentNode;d=null;fetch('/playlists/reorder',{method:'POST',headers:{'X-CSRF-Token':window.reorderToken,'Content-Type':'application/x-www-form-urlencoded'},body:[...g.children].map(c=>'ids[]='+c.id).join('&')})})})();"#;
+
+async fn reorder(w: Web, p: Params) -> R {
+    let ids = p.ids("ids");
+    if ids.len() > 500 || ids.iter().collect::<std::collections::HashSet<_>>().len() != ids.len() {
+        return Err(WebErr::unprocessable());
+    }
+    Playlist::reorder(&w.state.db, &ids).await?;
+    Ok(w.0.empty())
 }
 
 async fn index(w: Web, p: Params) -> R {

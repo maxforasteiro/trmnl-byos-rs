@@ -150,3 +150,65 @@ async fn clone_copies_mashup_image_and_cleans_up_on_failure() {
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM playlist WHERE name='d'").fetch_one(&b.state.db).await.unwrap();
     assert_eq!(n, 0);
 }
+
+#[tokio::test]
+async fn playlists_reorder() {
+    let mut b = Browser::logged_in().await;
+    for n in ["a", "b", "c"] {
+        b.post("/playlists", &[("playlist[label]", n), ("playlist[name]", n), ("playlist[mode]", "manual")]).await;
+    }
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM playlist ORDER BY id").fetch_all(&b.state.db).await.unwrap();
+    let body = b.get("/playlists").await.body;
+    assert!(body.contains("/playlists/reorder"));
+    let (x, y, z) = (ids[0].to_string(), ids[1].to_string(), ids[2].to_string());
+    b.post("/playlists/reorder", &[("ids[]", &z), ("ids[]", &x), ("ids[]", &y)]).await;
+    let labels: Vec<String> = trmnl_byos::models::playlist::Playlist::all(&b.state.db).await.unwrap().into_iter().map(|p| p.label).collect();
+    assert_eq!(labels, ["c", "a", "b"]);
+    b.post("/playlists", &[("playlist[label]", "d"), ("playlist[name]", "d"), ("playlist[mode]", "manual")]).await;
+    let labels: Vec<String> = trmnl_byos::models::playlist::Playlist::all(&b.state.db).await.unwrap().into_iter().map(|p| p.label).collect();
+    assert_eq!(labels, ["c", "a", "b", "d"]);
+}
+
+#[tokio::test]
+async fn playlists_reorder_validation() {
+    let mut b = Browser::logged_in().await;
+    for n in ["a", "b"] {
+        b.post("/playlists", &[("playlist[label]", n), ("playlist[name]", n), ("playlist[mode]", "manual")]).await;
+    }
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM playlist ORDER BY id").fetch_all(&b.state.db).await.unwrap();
+    let (x, y) = (ids[0].to_string(), ids[1].to_string());
+    let r = b.post("/playlists/reorder", &[("ids[]", &x), ("ids[]", &x)]).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let many: Vec<String> = (1..=501).map(|i| i.to_string()).collect();
+    let fields: Vec<(&str, &str)> = many.iter().map(|v| ("ids[]", v.as_str())).collect();
+    assert_eq!(b.post("/playlists/reorder", &fields).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    b.post("/playlists/reorder", &[("ids[]", "99999"), ("ids[]", &y), ("ids[]", &x)]).await;
+    let pos: Vec<(i64, i64)> = sqlx::query_as("SELECT id, position FROM playlist ORDER BY position").fetch_all(&b.state.db).await.unwrap();
+    assert_eq!(pos, [(ids[1], 1), (ids[0], 2)]);
+}
+
+#[tokio::test]
+async fn playlists_reorder_script_and_header_csrf() {
+    let mut b = Browser::logged_in().await;
+    b.post("/playlists", &[("playlist[label]", "a"), ("playlist[name]", "a"), ("playlist[mode]", "manual")]).await;
+    let body = b.get("/playlists").await.body;
+    assert!(body.contains("'X-CSRF-Token':window.reorderToken") && body.contains(&format!("window.reorderToken=\"{}\"", b.csrf)), "{body}");
+    let id: i64 = sqlx::query_scalar("SELECT id FROM playlist").fetch_one(&b.state.db).await.unwrap();
+    let csrf = b.csrf.clone();
+    let r = b.request("POST", "/playlists/reorder", &[("x-csrf-token", &csrf)], Some("application/x-www-form-urlencoded".into()), format!("ids[]={id}").into_bytes()).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let r = b.request("POST", "/playlists/reorder", &[], Some("application/x-www-form-urlencoded".into()), format!("ids[]={id}").into_bytes()).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn playlists_reorder_script_uses_delegation() {
+    let mut b = Browser::logged_in().await;
+    b.post("/playlists", &[("playlist[label]", "a"), ("playlist[name]", "a"), ("playlist[mode]", "manual")]).await;
+    for body in [b.get("/playlists").await.body, b.get("/playlists?query=zzz").await.body] {
+        assert!(body.contains("document.addEventListener('dragstart'") && body.contains("document.addEventListener('dragover'"), "{body}");
+        assert!(body.contains("setData('text/plain'") && body.contains("effectAllowed='move'") && body.contains("compareDocumentPosition(l)&4") && !body.contains("clientY"));
+        assert!(!body.contains(".ondragstart") && !body.contains("querySelectorAll('li')"));
+        assert!(body.contains("'X-CSRF-Token':window.reorderToken") && body.contains(&format!("window.reorderToken=\"{}\"", b.csrf)));
+    }
+}
