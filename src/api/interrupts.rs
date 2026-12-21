@@ -1,8 +1,7 @@
 //! `Screens::Interrupter`, `Screens::Positioner` and the interrupt screens (docs/spec/api.md §1.2, jobs.md §2).
 
 use std::{
-    collections::HashMap,
-    sync::{Arc, LazyLock, Mutex},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -26,6 +25,8 @@ use crate::{
 
 /// What `/api/display` shows: a stored screen or a faux (non-DB) one.
 pub struct Shown {
+    /// The stored screen this was built from (`None` for faux screens).
+    pub screen_id: Option<i64>,
     /// `Screen#image_name_with_timestamp` (or the faux name).
     pub name_with_timestamp: Option<String>,
     /// Plain filename (`error_3.png`), used for error screens.
@@ -38,7 +39,7 @@ pub struct Shown {
 
 impl Shown {
     pub fn screen(s: &Screen) -> Self {
-        Self { name_with_timestamp: s.image_name_with_timestamp(), name: s.image_filename().map(str::to_owned), path: s.image_id().map(upload_path), refresh_rate: None }
+        Self { screen_id: Some(s.id), name_with_timestamp: s.image_name_with_timestamp(), name: s.image_filename().map(str::to_owned), path: s.image_id().map(upload_path), refresh_rate: None }
     }
 }
 
@@ -232,49 +233,54 @@ async fn run_command(state: &AppState, device: &Device, command: &str, at: Naive
         "screen_wipe" => {
             Device::update(&state.db, device.id, &attrs(json!({ "command": "screen_forward" }))).await?;
             let faux = crate::render::faux::Faux::wiper();
-            Ok(Ok(Shown { name_with_timestamp: Some(faux.name.clone()), name: Some(faux.name.clone()), path: Some(faux.image_uri()), refresh_rate: None }))
+            Ok(Ok(Shown { screen_id: None, name_with_timestamp: Some(faux.name.clone()), name: Some(faux.name.clone()), path: Some(faux.image_uri()), refresh_rate: None }))
         }
         "sleep" => sleep_pause_or_forward(state, &device, at).await,
         other => Ok(Err(format!("Invalid device command: {other}. Please check your device's settings."))),
     }
 }
 
-type Gate = Arc<tokio::sync::Mutex<Option<Instant>>>;
+type Gate = Arc<tokio::sync::Mutex<Option<(Instant, Option<String>)>>>;
 
-/// One gate per (extension, device): concurrent manual wakes share a single render.
-fn gate(ext: i64, device: i64) -> Gate {
-    static GATES: LazyLock<Mutex<HashMap<(i64, i64), Gate>>> = LazyLock::new(Default::default);
-    GATES.lock().unwrap().entry((ext, device)).or_default().clone()
+/// After a failed render, wakes within this window reuse the failure instead of hitting the renderer again.
+const FAILURE_BACKOFF: Duration = Duration::from_secs(5);
+
+/// One gate per (extension, device): concurrent manual wakes share a single render attempt and its outcome.
+/// Idle gates (no waiter, no recent failure) are pruned on lookup.
+fn gate(state: &AppState, ext: i64, device: i64) -> Gate {
+    let mut gates = state.refresh_gates.lock().unwrap();
+    gates.retain(|_, g| Arc::strong_count(g) > 1 || g.try_lock().map_or(true, |a| a.as_ref().is_some_and(|(t, e)| e.is_some() && t.elapsed() < FAILURE_BACKOFF)));
+    gates.entry((ext, device)).or_default().clone()
 }
 
-/// Render the extension screen now, unless another wake finished a render after this one started.
-/// Runs detached so a timed-out wait never cancels a render midway (it still lands for the next view).
+/// Render the extension screen now, unless another wake's attempt finished after this one started (reuse its
+/// outcome, errors included) or failed within `FAILURE_BACKOFF`. Runs detached so a timed-out wait never cancels
+/// a render midway (it still lands for the next view).
 async fn render_once(state: &AppState, ext: i64, device: i64, wait: Duration) -> anyhow::Result<()> {
-    let (started, gate, state) = (Instant::now(), gate(ext, device), state.clone());
+    let (started, gate, state) = (Instant::now(), gate(state, ext, device), state.clone());
     let task = tokio::spawn(async move {
         let mut last = gate.lock().await;
-        if last.is_some_and(|t| t >= started) {
-            return Ok(());
+        if let Some((at, outcome)) = &*last {
+            if *at >= started || (outcome.is_some() && at.elapsed() < FAILURE_BACKOFF) {
+                return outcome.as_deref().map_or(Ok(()), |e| Err(anyhow::anyhow!("{e}")));
+            }
         }
-        crate::extensions::generate::upsert_screen(&state, ext, None, Some(device)).await?;
-        *last = Some(Instant::now());
-        anyhow::Ok(())
+        let result = crate::extensions::generate::upsert_screen(&state, ext, None, Some(device)).await;
+        *last = Some((Instant::now(), result.as_ref().err().map(|e| format!("{e:#}"))));
+        result
     });
     tokio::time::timeout(wait, task).await??
 }
 
-/// Manual wake: re-render the shown extension screen and serve the same screen reloaded. Any failure or
-/// timeout falls back to the cached screen already in `shown` (no DB transaction is held while rendering).
-async fn freshen(state: &AppState, device_id: i64, shown: Outcome) -> Outcome {
+/// Manual wake: re-render the command-selected extension screen and serve that same screen reloaded by id. Any
+/// failure or timeout falls back to the cached screen already in `shown` (no DB transaction is held while rendering).
+async fn freshen(state: &AppState, device: i64, shown: Outcome) -> Outcome {
     let Ok(cached) = &shown else { return shown };
+    let Some(screen_id) = cached.screen_id else { return shown };
     let result: anyhow::Result<Option<Shown>> = async {
-        let Some(screen_id) = Device::find(&state.db, device_id).await?.and_then(|d| d.screen_id) else { return Ok(None) };
         let Some(screen) = Screen::find(&state.db, screen_id).await? else { return Ok(None) };
         let Some(ext) = screen.extension_id else { return Ok(None) };
-        if Shown::screen(&screen).name_with_timestamp != cached.name_with_timestamp {
-            return Ok(None);
-        }
-        render_once(state, ext, device_id, Duration::from_secs(state.config.manual_refresh_timeout)).await?;
+        render_once(state, ext, device, Duration::from_secs(state.config.manual_refresh_timeout)).await?;
         Ok(Screen::find(&state.db, screen_id).await?.map(|s| Shown::screen(&s)))
     }
     .await;
@@ -282,7 +288,7 @@ async fn freshen(state: &AppState, device_id: i64, shown: Outcome) -> Outcome {
         Ok(Some(fresh)) => Ok(fresh),
         Ok(None) => shown,
         Err(e) => {
-            tracing::warn!(error = %e, device = device_id, "manual refresh: fresh render unavailable; serving cached screen");
+            tracing::warn!(error = %e, screen = screen_id, "manual refresh: fresh render unavailable; serving cached screen");
             shown
         }
     }
