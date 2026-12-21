@@ -115,6 +115,10 @@ async fn extensions_flow() {
         .unwrap();
     let r = b.get(&format!("/extensions/{id}/preview?device_id={did2}")).await;
     assert!(r.contains(&format!("screen--{n2}")) && !r.contains("screen--scale-"), "{}", r.body);
+    sqlx::query("UPDATE model SET rotation = 90 WHERE id = ?").bind(m2).execute(&b.state.db).await.unwrap();
+    let r = b.get(&format!("/extensions/{id}/edit")).await;
+    assert!(r.contains(&format!("<option value=\"{did2}\" data-w=\"{h2}\" data-h=\"{w2}\">Hall</option>")), "{}", r.body);
+    sqlx::query("UPDATE model SET rotation = 0 WHERE id = ?").bind(m2).execute(&b.state.db).await.unwrap();
     let r = b.get(&format!("/extensions/{id}/edit")).await;
     assert!(r.contains(&format!("<option value=\"{did2}\" data-w=\"{w2}\" data-h=\"{h2}\">Hall</option>")), "{}", r.body);
     let r = b.get(&format!("/extensions/{id}/export")).await;

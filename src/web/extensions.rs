@@ -367,8 +367,13 @@ async fn form_page(c: &Ctx, mode: Mode, ext: Option<&Extension>, f: &Fields, ids
             let x = ext.ok_or_else(|| anyhow::anyhow!("extension required"))?;
             let model = models.iter().find(|m| mids.contains(&m.id)).or_else(|| models.iter().find(|m| m.name == "og_plus")).or(models.first());
             let dev = dids.first().map(|d| d.to_string()).unwrap_or_default();
-            let (mid, w, h) = model.map(|m| (m.id, m.width, m.height)).unwrap_or((0, 800, 480));
-            let dims = |d: &Device| models.iter().find(|m| m.id == d.model_id).map_or((w, h), |m| (m.width, m.height));
+            let (mid, w, h) = model
+                .map(|m| {
+                    let (vw, vh) = crate::render::mold::viewport(m.width, m.height, m.rotation);
+                    (m.id, vw, vh)
+                })
+                .unwrap_or((0, 800, 480));
+            let dims = |d: &Device| models.iter().find(|m| m.id == d.model_id).map_or((w, h), |m| crate::render::mold::viewport(m.width, m.height, m.rotation));
             let options: String = devices
                 .iter()
                 .map(|d| {
