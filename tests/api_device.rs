@@ -451,11 +451,13 @@ async fn button_wake_serves_freshly_rendered_extension_screen() {
     let (first, _) = two_screen_playlist(&t, id).await;
     let e = sqlx::query_scalar::<_, i64>("INSERT INTO extension (name, label, kind, template) VALUES ('x', 'x', 'webhook', '<p>hi</p>') RETURNING id").fetch_one(t.pool()).await.unwrap();
     sqlx::query("UPDATE screen SET extension_id = ?, name = 'extension-x' WHERE id = ?").bind(e).bind(first).execute(t.pool()).await.unwrap();
+    sqlx::query("UPDATE playlist_item SET refresh_rate = 300").execute(t.pool()).await.unwrap();
     Device::update(t.pool(), id, &attrs(json!({ "command": "screen_first" }))).await.unwrap();
     let button = || async { body_json(call(&t, "/api/display", &[("Access-Token", &key), ("Update-Source", "button")]).await).await };
 
     let a = button().await;
     assert!(a["image_url"].is_string(), "the wake serves the new image, not the empty cached screen");
+    assert_eq!(a["refresh_rate"], 300, "the item refresh rate survives the reload");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(current_screen(&t, id).await, first);
     let reloaded = Screen::find(t.pool(), first).await.unwrap().unwrap();

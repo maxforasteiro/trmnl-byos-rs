@@ -281,7 +281,7 @@ async fn freshen(state: &AppState, device: i64, shown: Outcome) -> Outcome {
         let Some(screen) = Screen::find(&state.db, screen_id).await? else { return Ok(None) };
         let Some(ext) = screen.extension_id else { return Ok(None) };
         render_once(state, ext, screen.model_id, device, Duration::from_secs(state.config.manual_refresh_timeout)).await?;
-        Ok(Screen::find(&state.db, screen_id).await?.map(|s| Shown::screen(&s)))
+        Ok(Screen::find(&state.db, screen_id).await?.map(|s| Shown { refresh_rate: cached.refresh_rate, ..Shown::screen(&s) }))
     }
     .await;
     match result {
