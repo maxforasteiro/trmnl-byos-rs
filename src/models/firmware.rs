@@ -54,7 +54,7 @@ impl Firmware {
     /// All firmware, version descending (numeric), like Ruby's `string_to_array(version,'.')::int[] DESC`.
     pub async fn sorted(conn: &mut SqliteConnection) -> sqlx::Result<Vec<Self>> {
         let mut all = Self::all(conn).await?;
-        all.sort_by(|a, b| version_key(&b.version).cmp(&version_key(&a.version)));
+        all.sort_by_key(|a| std::cmp::Reverse(version_key(&a.version)));
         Ok(all)
     }
 
@@ -72,7 +72,7 @@ impl Firmware {
         .bind(version)
         .fetch_all(conn)
         .await?;
-        rows.sort_by(|a, b| version_key(&b.version).cmp(&version_key(&a.version)));
+        rows.sort_by_key(|a| std::cmp::Reverse(version_key(&a.version)));
         Ok(rows)
     }
 
