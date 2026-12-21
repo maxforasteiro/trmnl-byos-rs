@@ -183,6 +183,13 @@ async fn display_forward_wraps_and_commands() {
     assert_eq!(b["action"], "button");
     assert_eq!(current_screen(&t, id).await, first);
 
+    // a button wake on an extension screen queues a fresh render
+    let e = sqlx::query_scalar::<_, i64>("INSERT INTO extension (name, label, kind) VALUES ('x', 'x', 'poll') RETURNING id").fetch_one(t.pool()).await.unwrap();
+    sqlx::query("UPDATE screen SET extension_id = ? WHERE id = ?").bind(e).bind(first).execute(t.pool()).await.unwrap();
+    hit(&[("Update-Source", "button")]).await;
+    let queued: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM job WHERE kind = ?").bind(trmnl_byos::jobs::kind::EXTENSION_SCREEN).fetch_one(t.pool()).await.unwrap();
+    assert_eq!(queued, 1);
+
     hit(&[("Special-Function", "screen_last")]).await;
     assert_eq!(current_screen(&t, id).await, last);
     hit(&[("Special-Function", "screen_backward")]).await;

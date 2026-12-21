@@ -238,7 +238,16 @@ pub async fn interrupt(state: &AppState, device: &Device, event: Option<&str>, a
     match event {
         Some(e) if BUTTONS.contains(&e) => {
             let command = device.command.clone();
-            run_command(state, device, &command, at).await
+            let out = run_command(state, device, &command, at).await?;
+            // Manual wake: re-render the shown extension screen in the background so the next view is fresh, not a stale cached one.
+            if command != "screen_refresh" {
+                if let Some(ext) = Device::find(&state.db, device.id).await?.and_then(|d| d.screen_id) {
+                    if let Some(ext) = Screen::find(&state.db, ext).await?.and_then(|s| s.extension_id) {
+                        state.jobs.enqueue(kind::EXTENSION_SCREEN, json!([ext, null, device.id])).await?;
+                    }
+                }
+            }
+            Ok(out)
         }
         Some(e) if COMMANDS.contains(&e) => run_command(state, device, e, at).await,
         _ => sleep_pause_or_forward(state, device, at).await,
