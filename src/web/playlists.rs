@@ -306,7 +306,7 @@ async fn clone(w: Web, Path(id_s): Path<String>, p: Params) -> R {
         }
     };
     let result: sqlx::Result<()> = async {
-        let mut tx = c.state.db.begin().await?;
+        let mut tx = c.state.db.begin_with("BEGIN IMMEDIATE").await?;
         let copy = Playlist::create(&mut *tx, &a).await?;
         let mut current = None;
         for item in pl.items(&mut *tx).await? {
@@ -455,7 +455,7 @@ async fn mirror(w: Web, Path(id_s): Path<String>, p: Params) -> R {
     let c = w.0;
     let pl = find(&c, &id_s).await?;
     let ids: Vec<i64> = p.list("mirror", "device_ids").iter().filter_map(|v| v.parse().ok()).collect();
-    let mut tx = c.state.db.begin().await?;
+    let mut tx = c.state.db.begin_with("BEGIN IMMEDIATE").await?;
     Device::mirror_playlist(&mut *tx, &ids, pl.id).await?;
     for d in Device::where_(&mut *tx, &attrs(json!({ "playlist_id": pl.id }))).await? {
         if !ids.contains(&d.id) {

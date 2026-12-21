@@ -65,7 +65,7 @@ impl Playlist {
 
     /// Transaction: create the playlist, items at positions 1..n, then `current_item_id` = first item (if any).
     pub async fn create_with_items(pool: &SqlitePool, attrs: &Attrs, screen_ids: &[i64]) -> sqlx::Result<Self> {
-        let mut tx = pool.begin().await?;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let mut playlist = Self::create(&mut *tx, attrs).await?;
         let mut first = None;
         for (i, sid) in screen_ids.iter().enumerate() {
@@ -82,7 +82,7 @@ impl Playlist {
     /// Transaction: update attrs; when `screen_ids` is `Some`, delete ALL items and recreate at 1..n.
     /// Quirk kept from Ruby: this nulls `current_item_id` (ON DELETE SET NULL) and does not reset it.
     pub async fn update_with_items(pool: &SqlitePool, id: i64, attrs: &Attrs, screen_ids: Option<&[i64]>) -> sqlx::Result<Option<Self>> {
-        let mut tx = pool.begin().await?;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let Some(_) = Self::update(&mut *tx, id, attrs).await? else { return Ok(None) };
         if let Some(ids) = screen_ids {
             sqlx::query("DELETE FROM playlist_item WHERE playlist_id = ?").bind(id).execute(&mut *tx).await?;

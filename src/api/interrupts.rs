@@ -125,7 +125,7 @@ async fn position(state: &AppState, device_id: i64, dir: Dir) -> AppResult<Resul
     }) else {
         return Ok(Err("Device has no associated playlist.".into()));
     };
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let item = if playlist.manual() {
         playlist.current_item(&mut *tx).await?
     } else {

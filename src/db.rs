@@ -41,7 +41,7 @@ pub async fn migrate(pool: &SqlitePool) -> Result<()> {
 pub async fn seed_embedded(pool: &SqlitePool) -> Result<()> {
     let palettes: Envelope<RemotePalette> = serde_json::from_str(PALETTES).context("data/palettes.json")?;
     let models: Envelope<RemoteModel> = serde_json::from_str(MODELS).context("data/models.json")?;
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     Palette::sync(&mut tx, &palettes.data).await?;
     Model::sync(&mut tx, &models.data).await?;
     tx.commit().await?;
@@ -53,4 +53,35 @@ pub async fn memory() -> Result<SqlitePool> {
     let pool = connect("sqlite::memory:").await?;
     migrate(&pool).await?;
     Ok(pool)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn concurrent_read_then_write_txs_do_not_hit_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("busy.db");
+        let pool = connect(&format!("sqlite://{}?mode=rwc", path.display())).await.unwrap();
+        sqlx::query("CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER)").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO t (id, n) VALUES (1, 0)").execute(&pool).await.unwrap();
+        let tasks: Vec<_> = (0..64)
+            .map(|_| {
+                let pool = pool.clone();
+                tokio::spawn(async move {
+                    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+                    let n: i64 = sqlx::query_scalar("SELECT n FROM t WHERE id = 1").fetch_one(&mut *tx).await?;
+                    sqlx::query("UPDATE t SET n = ? WHERE id = 1").bind(n + 1).execute(&mut *tx).await?;
+                    tx.commit().await
+                })
+            })
+            .collect();
+        for t in tasks {
+            t.await.unwrap().unwrap();
+        }
+        let n: i64 = sqlx::query_scalar("SELECT n FROM t").fetch_one(&pool).await.unwrap();
+        assert_eq!(n, 64);
+        pool.close().await;
+    }
 }

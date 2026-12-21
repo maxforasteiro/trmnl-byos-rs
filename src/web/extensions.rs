@@ -558,7 +558,7 @@ async fn create(w: Web, p: Params) -> R {
         Err(errors) => return render_form(c, Mode::New, None, &f, Some((mids, dids)), &errors, "New Extension").await,
     };
     let result: sqlx::Result<Extension> = async {
-        let mut tx = c.state.db.begin().await?;
+        let mut tx = c.state.db.begin_with("BEGIN IMMEDIATE").await?;
         let ext = Extension::create(&mut *tx, &a).await?;
         ExtensionModel::create_all(&mut tx, ext.id, &mids).await?;
         ExtensionDevice::create_all(&mut tx, ext.id, &dids).await?;
@@ -596,7 +596,7 @@ async fn update(w: Web, Path(id_s): Path<String>, p: Params) -> R {
         }
     };
     let result: sqlx::Result<Extension> = async {
-        let mut tx = c.state.db.begin().await?;
+        let mut tx = c.state.db.begin_with("BEGIN IMMEDIATE").await?;
         let ext = Extension::update(&mut *tx, x.id, &a).await?.ok_or(sqlx::Error::RowNotFound)?;
         ExtensionModel::update_all(&mut tx, x.id, &mids).await?;
         ExtensionDevice::update_all(&mut tx, x.id, &dids).await?;
@@ -636,7 +636,7 @@ async fn clone(w: Web, Path(id_s): Path<String>, p: Params) -> R {
         Err(errors) => return render_form(c, Mode::Clone(orig.id), Some(&orig), &f, Some((mids, dids)), &errors, "Clone Extension").await,
     };
     let result: sqlx::Result<Extension> = async {
-        let mut tx = c.state.db.begin().await?;
+        let mut tx = c.state.db.begin_with("BEGIN IMMEDIATE").await?;
         let ext = Extension::create(&mut *tx, &a).await?;
         ExtensionModel::create_all(&mut tx, ext.id, &mids).await?;
         ExtensionDevice::create_all(&mut tx, ext.id, &dids).await?;
@@ -729,7 +729,7 @@ async fn import_extension(c: &Ctx, p: &Params) -> Result<(), String> {
         a.insert("template".into(), String::from_utf8_lossy(&t).into_owned().into());
     }
     let result: sqlx::Result<Extension> = async {
-        let mut tx = c.state.db.begin().await?;
+        let mut tx = c.state.db.begin_with("BEGIN IMMEDIATE").await?;
         let ext = Extension::create(&mut *tx, &a).await?;
         for ex in y.get("exchanges").and_then(Value::as_array).cloned().unwrap_or_default() {
             ExtensionExchange::create(&mut *tx, &attrs(json!({ "extension_id": ext.id, "headers": ex.get("headers").cloned().unwrap_or(json!({})), "verb": ex.get("verb").cloned().unwrap_or(json!("get")), "template": ex.get("template").cloned().unwrap_or(json!("")), "body": ex.get("body").cloned().unwrap_or(json!({})) }))).await?;

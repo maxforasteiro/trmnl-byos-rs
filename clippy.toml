@@ -1,0 +1,3 @@
+disallowed-methods = [
+    { path = "sqlx_core::pool::Pool::begin", reason = "use begin_with(\"BEGIN IMMEDIATE\"): deferred read-then-write txs hit SQLITE_BUSY_SNAPSHOT in WAL mode" },
+]

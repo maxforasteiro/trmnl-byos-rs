@@ -144,7 +144,7 @@ pub async fn show(_: ApiUser, State(state): State<AppState>, Path(raw): Path<Str
 pub async fn create(_: ApiUser, State(state): State<AppState>, body: Bytes) -> Out {
     let (a, models, devices) = parse(&body, true)?;
     let map = |e| AppError::from_db(e, Some(&a)).instance(INSTANCE);
-    let mut tx = state.db.begin().await.map_err(map)?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await.map_err(map)?;
     let e = Extension::create(&mut *tx, &a).await.map_err(map)?;
     ExtensionModel::create_all(&mut tx, e.id, &models).await.map_err(map)?;
     ExtensionDevice::create_all(&mut tx, e.id, &devices).await.map_err(map)?;
@@ -158,7 +158,7 @@ pub async fn update(_: ApiUser, State(state): State<AppState>, Path(raw): Path<S
     let before = Extension::find(&state.db, eid).await?.ok_or_else(AppError::not_found)?;
     let (a, models, devices) = parse(&body, false)?;
     let map = |e| AppError::from_db(e, Some(&a)).instance(INSTANCE);
-    let mut tx = state.db.begin().await.map_err(map)?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await.map_err(map)?;
     let e = Extension::update(&mut *tx, eid, &a).await.map_err(map)?.ok_or_else(AppError::not_found)?;
     ExtensionModel::update_all(&mut tx, eid, &models).await.map_err(map)?;
     ExtensionDevice::update_all(&mut tx, eid, &devices).await.map_err(map)?;

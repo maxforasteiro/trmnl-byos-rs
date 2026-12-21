@@ -54,7 +54,7 @@ pub async fn seed(pool: &SqlitePool) -> Result<Vec<Extension>> {
         if taken > 0 {
             continue;
         }
-        let mut tx = pool.begin().await?;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let ext = Extension::create(
             &mut *tx,
             &attrs(json!({
