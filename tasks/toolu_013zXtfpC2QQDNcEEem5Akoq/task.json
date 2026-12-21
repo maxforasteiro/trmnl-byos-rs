@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_013zXtfpC2QQDNcEEem5Akoq",
+  "agent_id": "ses_d683de0ebffe2TJ2gc0LS36kaa",
+  "subagent_type": "general",
+  "task_description": "#296 update recipe",
+  "token_usage": {
+    "input_tokens": 42,
+    "cache_creation_tokens": 36326,
+    "cache_read_tokens": 772141,
+    "output_tokens": 10267,
+    "api_call_count": 20
+  },
+  "started_at": "2026-12-21T09:40:11.284+01:00",
+  "completed_at": "2026-12-21T09:51:26.623133+01:00"
+}
