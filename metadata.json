@@ -1,0 +1,49 @@
+{
+  "cli_version": "0.14.0",
+  "checkpoint_id": "01MAC0B20D607PAP7YQSHK7Z4N",
+  "strategy": "manual-commit",
+  "branch": "fix/281-manual-refresh",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "src/api/interrupts.rs",
+    "src/state.rs",
+    "tests/api_device.rs"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 3861,
+    "cache_read_tokens": 608028,
+    "output_tokens": 871,
+    "api_call_count": 3,
+    "subagent_tokens": {
+      "input_tokens": 44,
+      "cache_creation_tokens": 71501,
+      "cache_read_tokens": 1380972,
+      "output_tokens": 16081,
+      "api_call_count": 19
+    }
+  },
+  "redaction": {
+    "replacements": 22,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 20,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

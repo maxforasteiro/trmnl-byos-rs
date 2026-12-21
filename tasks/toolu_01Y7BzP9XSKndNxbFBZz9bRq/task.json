@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Y7BzP9XSKndNxbFBZz9bRq",
+  "agent_id": "ses_d683e1049ffeZffbeKTTdAIdtN",
+  "subagent_type": "general",
+  "task_description": "#357 search rebind fix",
+  "token_usage": {
+    "input_tokens": 16,
+    "cache_creation_tokens": 5593,
+    "cache_read_tokens": 400997,
+    "output_tokens": 2905,
+    "api_call_count": 7
+  },
+  "started_at": "2026-12-21T10:07:19.512+01:00",
+  "completed_at": "2026-12-21T10:48:23.142705+01:00"
+}
