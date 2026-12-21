@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01MStF7rbYsbjaojEeEfHXwD",
+  "agent_id": "ses_d6830fe00ffevrjxh1Q6E7Qq6w",
+  "subagent_type": "qa-security",
+  "task_description": "Security #296",
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 12970,
+    "cache_read_tokens": 59102,
+    "output_tokens": 1731,
+    "api_call_count": 5
+  },
+  "started_at": "2026-12-21T09:54:15.807+01:00",
+  "completed_at": "2026-12-21T09:54:32.692637+01:00"
+}

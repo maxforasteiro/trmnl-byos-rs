@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01HZvTtCzPGJBdJKGmxi7WTy",
+  "agent_id": "ses_d683e0537ffehMBK5DMSegjmFQ",
+  "subagent_type": "general",
+  "task_description": "#132 cap refresh rate",
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 5856,
+    "cache_read_tokens": 254602,
+    "output_tokens": 2346,
+    "api_call_count": 5
+  },
+  "started_at": "2026-12-21T09:55:19.416+01:00",
+  "completed_at": "2026-12-21T09:56:50.117009+01:00"
+}

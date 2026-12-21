@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Q26Y7fV7YBvSUVf9B1gbf1",
+  "agent_id": "ses_d68315329ffeVwFk1LxklhxK6F",
+  "subagent_type": "qa-correctness",
+  "task_description": "Review #358",
+  "token_usage": {
+    "input_tokens": 24,
+    "cache_creation_tokens": 29803,
+    "cache_read_tokens": 119611,
+    "output_tokens": 1262,
+    "api_call_count": 8
+  },
+  "started_at": "2026-12-21T09:53:54.005+01:00",
+  "completed_at": "2026-12-21T09:54:35.318778+01:00"
+}

@@ -1,0 +1,49 @@
+{
+  "cli_version": "0.14.0",
+  "checkpoint_id": "01MABX7RWE7AJ940D642Y1V0E6",
+  "strategy": "manual-commit",
+  "branch": "fix/351-special-function",
+  "checkpoints_count": 5,
+  "files_touched": [
+    "docs/parity-larapaper.md",
+    "src/api/device.rs",
+    "tests/api_device.rs"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 56,
+    "cache_creation_tokens": 162126,
+    "cache_read_tokens": 1446552,
+    "output_tokens": 18077,
+    "api_call_count": 16,
+    "subagent_tokens": {
+      "input_tokens": 338,
+      "cache_creation_tokens": 444872,
+      "cache_read_tokens": 2015114,
+      "output_tokens": 33816,
+      "api_call_count": 119
+    }
+  },
+  "redaction": {
+    "replacements": 10,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 10,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
