@@ -35,11 +35,20 @@ pub struct Shown {
     pub path: Option<String>,
     /// Per-item / cache-header override of the device refresh rate (seconds).
     pub refresh_rate: Option<i64>,
+    /// The playlist item's own (clamped) rate before the cache-expiry cap, to recompute the cap after a refresh.
+    pub item_rate: Option<i64>,
 }
 
 impl Shown {
     pub fn screen(s: &Screen) -> Self {
-        Self { screen_id: Some(s.id), name_with_timestamp: s.image_name_with_timestamp(), name: s.image_filename().map(str::to_owned), path: s.image_id().map(upload_path), refresh_rate: None }
+        Self {
+            screen_id: Some(s.id),
+            name_with_timestamp: s.image_name_with_timestamp(),
+            name: s.image_filename().map(str::to_owned),
+            path: s.image_id().map(upload_path),
+            refresh_rate: None,
+            item_rate: None,
+        }
     }
 }
 
@@ -122,13 +131,13 @@ fn fmt(t: NaiveDateTime) -> String {
 }
 
 /// `Screens::Positioner`: pick the next screen on the device's playlist and remember it on the device.
-async fn position(state: &AppState, device_id: i64, dir: Dir, at: NaiveDateTime) -> AppResult<Result<(Screen, Option<i64>), String>> {
+async fn position(state: &AppState, device_id: i64, dir: Dir, at: NaiveDateTime) -> AppResult<Result<(Screen, Option<i64>, Option<i64>), String>> {
     let pool = &state.db;
     let Some(device) = Device::find(pool, device_id).await? else { return Ok(Err("Device not found.".into())) };
     if dir == Dir::None {
         return match device.screen_id {
             Some(id) => match Screen::find(pool, id).await? {
-                Some(s) => Ok(Ok((s, None))),
+                Some(s) => Ok(Ok((s, None, None))),
                 None => Ok(Err("Device has no associated screen.".into())),
             },
             None => Ok(Err("Device has no associated screen.".into())),
@@ -160,9 +169,10 @@ async fn position(state: &AppState, device_id: i64, dir: Dir, at: NaiveDateTime)
     let Some(item) = item else { return Ok(Err("Playlist is empty.".into())) };
     let Some(screen) = Screen::find(&mut *tx, item.screen_id).await? else { return Ok(Err("Playlist screen is missing.".into())) };
     Device::update(&mut *tx, device.id, &attrs(json!({ "screen_id": screen.id }))).await?;
-    let rate = play_rate(&mut tx, &device, &screen, &item, at).await?;
+    let item_rate = item_rate(&item);
+    let rate = capped_rate(&mut tx, &device, &screen, item_rate, at).await?;
     tx.commit().await?;
-    Ok(Ok((screen, rate)))
+    Ok(Ok((screen, rate, item_rate)))
 }
 
 /// Seconds until the earliest expiry strictly after `at`; elapsed ones are ignored so they cannot mask later valid ones.
@@ -171,10 +181,13 @@ fn seconds_to_next_expiry(expiries: &[String], at: NaiveDateTime) -> Option<i64>
     Some((next - at).num_seconds())
 }
 
-/// Seconds to show `screen`: the item's own duration (else the device rate), capped at the remaining lifetime of
-/// the extension's data when it honors cache headers. `None` keeps the device rate.
-async fn play_rate(conn: &mut sqlx::SqliteConnection, device: &Device, screen: &Screen, item: &PlaylistItem, at: NaiveDateTime) -> AppResult<Option<i64>> {
-    let mut rate = item.refresh_rate.filter(|r| *r > 0).map(|r| r.clamp(MIN_REFRESH_SECS, MAX_REFRESH_SECS));
+fn item_rate(item: &PlaylistItem) -> Option<i64> {
+    item.refresh_rate.filter(|r| *r > 0).map(|r| r.clamp(MIN_REFRESH_SECS, MAX_REFRESH_SECS))
+}
+
+/// Seconds to show `screen`: the item's own duration `rate` (else the device rate), capped at the remaining lifetime
+/// of the extension's data when it honors cache headers. `None` keeps the device rate.
+async fn capped_rate(conn: &mut sqlx::SqliteConnection, device: &Device, screen: &Screen, mut rate: Option<i64>, at: NaiveDateTime) -> AppResult<Option<i64>> {
     if let Some(ext) = screen.extension_id {
         let expiries: Vec<String> =
             sqlx::query_scalar("SELECT j.value FROM extension_exchange x JOIN extension e ON e.id = x.extension_id, json_each(x.expires) j WHERE e.id = ? AND e.honor_cache_headers = 1")
@@ -190,7 +203,7 @@ async fn play_rate(conn: &mut sqlx::SqliteConnection, device: &Device, screen: &
 }
 
 async fn step(state: &AppState, device: &Device, dir: Dir, at: NaiveDateTime) -> AppResult<Outcome> {
-    Ok(position(state, device.id, dir, at).await?.map(|(s, refresh_rate)| Shown { refresh_rate, ..Shown::screen(&s) }))
+    Ok(position(state, device.id, dir, at).await?.map(|(s, refresh_rate, item_rate)| Shown { refresh_rate, item_rate, ..Shown::screen(&s) }))
 }
 
 async fn sleep_pause_or_forward(state: &AppState, device: &Device, at: NaiveDateTime) -> AppResult<Outcome> {
@@ -223,7 +236,7 @@ async fn run_command(state: &AppState, device: &Device, command: &str, at: Naive
         "screen_last" => step(state, &device, Dir::Last, at).await,
         "screen_refresh" => match position(state, device.id, Dir::Backward, at).await? {
             Err(m) => Ok(Err(m)),
-            Ok((current, _)) => {
+            Ok((current, _, _)) => {
                 if let Some(ext) = current.extension_id {
                     state.jobs.enqueue(kind::EXTENSION_SCREEN, json!([ext, null, device.id])).await?;
                 }
@@ -233,7 +246,7 @@ async fn run_command(state: &AppState, device: &Device, command: &str, at: Naive
         "screen_wipe" => {
             Device::update(&state.db, device.id, &attrs(json!({ "command": "screen_forward" }))).await?;
             let faux = crate::render::faux::Faux::wiper();
-            Ok(Ok(Shown { screen_id: None, name_with_timestamp: Some(faux.name.clone()), name: Some(faux.name.clone()), path: Some(faux.image_uri()), refresh_rate: None }))
+            Ok(Ok(Shown { screen_id: None, name_with_timestamp: Some(faux.name.clone()), name: Some(faux.name.clone()), path: Some(faux.image_uri()), refresh_rate: None, item_rate: None }))
         }
         "sleep" => sleep_pause_or_forward(state, &device, at).await,
         other => Ok(Err(format!("Invalid device command: {other}. Please check your device's settings."))),
@@ -274,14 +287,21 @@ async fn render_once(state: &AppState, ext: i64, model: i64, device: i64, wait: 
 
 /// Manual wake: re-render the command-selected extension screen and serve that same screen reloaded by id. Any
 /// failure or timeout falls back to the cached screen already in `shown` (no DB transaction is held while rendering).
-async fn freshen(state: &AppState, device: i64, shown: Outcome) -> Outcome {
+async fn freshen(state: &AppState, device: i64, shown: Outcome, at: NaiveDateTime) -> Outcome {
     let Ok(cached) = &shown else { return shown };
     let Some(screen_id) = cached.screen_id else { return shown };
     let result: anyhow::Result<Option<Shown>> = async {
         let Some(screen) = Screen::find(&state.db, screen_id).await? else { return Ok(None) };
         let Some(ext) = screen.extension_id else { return Ok(None) };
         render_once(state, ext, screen.model_id, device, Duration::from_secs(state.config.manual_refresh_timeout)).await?;
-        Ok(Screen::find(&state.db, screen_id).await?.map(|s| Shown { refresh_rate: cached.refresh_rate, ..Shown::screen(&s) }))
+        let Some(fresh) = Screen::find(&state.db, screen_id).await? else { return Ok(None) };
+        // The refresh may have changed the cache headers: recompute the cap from the fresh expiries.
+        let mut conn = state.db.acquire().await?;
+        let refresh_rate = match Device::find(&mut *conn, device).await? {
+            Some(d) => capped_rate(&mut conn, &d, &fresh, cached.item_rate, at).await.unwrap_or(cached.refresh_rate),
+            None => cached.refresh_rate,
+        };
+        Ok(Some(Shown { refresh_rate, item_rate: cached.item_rate, ..Shown::screen(&fresh) }))
     }
     .await;
     match result {
@@ -303,7 +323,7 @@ pub async fn interrupt(state: &AppState, device: &Device, event: Option<&str>, a
             if command == "screen_refresh" {
                 return Ok(out);
             }
-            Ok(freshen(state, device.id, out).await)
+            Ok(freshen(state, device.id, out, at).await)
         }
         Some(e) if COMMANDS.contains(&e) => run_command(state, device, e, at).await,
         _ => sleep_pause_or_forward(state, device, at).await,
