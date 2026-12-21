@@ -1,0 +1,50 @@
+{
+  "cli_version": "0.14.0",
+  "checkpoint_id": "01MABXFWJHWJJZZCN11WP7GRV6",
+  "session_id": "ses_d68497916ffeKYLDLzePMh1Yab",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-21T09:04:02.184001Z",
+  "branch": "fix/sqlite-busy-immediate-tx",
+  "checkpoints_count": 2,
+  "save_step_count": 1,
+  "files_touched": [
+    "src/db.rs"
+  ],
+  "agent": "OpenCode",
+  "model": "claude-sonnet-5.5",
+  "turn_id": "02765e963099",
+  "checkpoint_transcript_start": 105,
+  "transcript_lines_at_start": 105,
+  "compact_transcript_start": 105,
+  "session_token_usage": {
+    "input_tokens": 198,
+    "cache_creation_tokens": 536960,
+    "cache_read_tokens": 3890938,
+    "output_tokens": 42922,
+    "api_call_count": 65,
+    "subagent_tokens": {
+      "input_tokens": 944,
+      "cache_creation_tokens": 949169,
+      "cache_read_tokens": 12137159,
+      "output_tokens": 139608,
+      "api_call_count": 393
+    }
+  },
+  "redaction": {
+    "replacements": 12,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 12,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 24
+  }
+}
