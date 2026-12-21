@@ -78,6 +78,11 @@ impl Mold {
     }
     /// Browser viewport: the pre-rotation orientation.
     pub fn viewport(&self) -> (u32, u32) {
-        if self.rotation.abs() == 90 { (self.height, self.width) } else { (self.width, self.height) }
+        viewport(self.width, self.height, self.rotation)
     }
+}
+
+/// Pre-rotation viewport for a panel size: width/height swap at 90 degrees.
+pub fn viewport<T>(width: T, height: T, rotation: i64) -> (T, T) {
+    if rotation.abs() == 90 { (height, width) } else { (width, height) }
 }

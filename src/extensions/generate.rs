@@ -46,7 +46,10 @@ pub async fn context(state: &AppState, ext: &Extension, model_id: Option<i64>, d
         None => None,
     };
     let mut extension = liquid_attributes(ext);
-    extension.insert("css_classes".into(), model.as_ref().map_or(Value::Null, |m| json!(m.css_classes().join(" "))));
+    extension.insert(
+        "css_classes".into(),
+        model.as_ref().map_or(Value::Null, |m| json!(crate::render::mashup::screen_classes(&m.css_classes().join(" "), device.as_ref().and_then(|d| d.scale_level.as_deref()), None))),
+    );
     extension.insert("device".into(), device.as_ref().map_or(json!({}), |d| json!({ "id": d.id, "battery_percentage": d.battery_percentage(), "wifi_percentage": d.wifi_percentage() })));
     Ok(json!({
         "extension": extension,
