@@ -416,6 +416,7 @@ async fn guest_override_shows_screen_caps_refresh_then_resumes_playlist() {
     let (id, key) = (d["id"].as_i64().unwrap(), d["api_key"].as_str().unwrap().to_owned());
     let mut conn = t.pool().acquire().await.unwrap();
     let screen = Screen::upsert(&mut conn, mid, "override_132", &attrs(json!({ "label": "Override", "kind": "general" }))).await.unwrap();
+    let other = Screen::upsert(&mut conn, mid, "other_132", &attrs(json!({ "label": "Other", "kind": "general" }))).await.unwrap();
     drop(conn);
     let display = || async {
         let req = axum::http::Request::get("/api/display").header("Access-Token", &key).body(axum::body::Body::empty()).unwrap();
@@ -423,13 +424,21 @@ async fn guest_override_shows_screen_caps_refresh_then_resumes_playlist() {
         assert_status(&res, StatusCode::OK);
         body_json(res).await
     };
+    let playlist_id = d["playlist_id"].as_i64().unwrap();
+    sqlx::query("INSERT INTO playlist_item (playlist_id, screen_id, \"position\") VALUES (?, ?, 99)").bind(playlist_id).bind(other.id).execute(t.pool()).await.unwrap();
+    let cursor = || async { sqlx::query_scalar::<_, Option<i64>>("SELECT current_item_id FROM playlist WHERE id = ?").bind(playlist_id).fetch_one(t.pool()).await.unwrap() };
+    let before = cursor().await;
     let shown = || async { trmnl_byos::models::device::Device::find(t.pool(), id).await.unwrap().unwrap().screen_id };
 
     let res = t.json("PATCH", &format!("/api/devices/{id}"), Some(&auth), json!({ "device": { "command": "guest", "screen_id": screen.id, "screen_duration": 60 } })).await;
     assert_status(&res, StatusCode::OK);
-    let body = display().await;
-    assert!(body["refresh_rate"].as_i64().unwrap() <= 60);
-    assert_eq!(shown().await, Some(screen.id));
+    sqlx::query("UPDATE device SET commanded_at = strftime('%Y-%m-%d %H:%M:%f','now','-30 seconds') WHERE id = ?").bind(id).execute(t.pool()).await.unwrap();
+    for _ in 0..2 {
+        let body = display().await;
+        assert!(body["refresh_rate"].as_i64().unwrap() <= 30);
+        assert_eq!(shown().await, Some(screen.id));
+        assert_eq!(cursor().await, before);
+    }
 
     sqlx::query("UPDATE device SET commanded_at = '2000-01-01 00:00:00' WHERE id = ?").bind(id).execute(t.pool()).await.unwrap();
     let body = display().await;
