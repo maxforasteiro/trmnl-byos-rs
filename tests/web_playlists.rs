@@ -69,6 +69,40 @@ async fn playlists_flow() {
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM playlist_item WHERE playlist_id = (SELECT id FROM playlist WHERE name='copy')").fetch_one(&b.state.db).await.unwrap();
     assert_eq!(n, 2);
 
+    // clone keeps item schedule
+    sqlx::query("UPDATE playlist_item SET repeat_type='week', repeat_interval=2, repeat_days='[1,3]', start_at='2030-01-02 03:04:05', text_scale_level='large' WHERE id = ?")
+        .bind(item)
+        .execute(&b.state.db)
+        .await
+        .unwrap();
+    b.post(&format!("/playlists/{pid}/clone"), &[("playlist[label]", "Copy2"), ("playlist[name]", "copy2"), ("playlist[mode]", "manual")]).await;
+    let (rt, ri, rd, st, tl): (String, i64, String, String, String) = sqlx::query_as("SELECT repeat_type, repeat_interval, repeat_days, start_at, text_scale_level FROM playlist_item WHERE playlist_id = (SELECT id FROM playlist WHERE name='copy2') AND text_scale_level IS NOT NULL").fetch_one(&b.state.db).await.unwrap();
+    assert_eq!((rt.as_str(), ri, rd.as_str(), tl.as_str()), ("week", 2, "[1,3]", "large"));
+    assert!(st.starts_with("2030-01-02"), "{st}");
+    sqlx::query("UPDATE playlist_item SET stop_at='2030-02-03 04:05:06', hidden_at='2030-03-04 05:06:07' WHERE id = ?").bind(item).execute(&b.state.db).await.unwrap();
+    b.post(&format!("/playlists/{pid}/clone"), &[("playlist[label]", "Copy4"), ("playlist[name]", "copy4"), ("playlist[mode]", "manual")]).await;
+    let q = "SELECT CAST(start_at AS TEXT), CAST(stop_at AS TEXT), CAST(hidden_at AS TEXT) FROM playlist_item WHERE ";
+    let orig: (String, String, String) = sqlx::query_as(&format!("{q}id = ?")).bind(item).fetch_one(&b.state.db).await.unwrap();
+    let copy: (String, String, String) = sqlx::query_as(&format!("{q}stop_at IS NOT NULL AND playlist_id = (SELECT id FROM playlist WHERE name='copy4')")).fetch_one(&b.state.db).await.unwrap();
+    assert_eq!(orig, copy);
+
+    // clone gives mashup items their own screen
+    let ms = screen(&b, "mash").await;
+    sqlx::query("INSERT INTO playlist_item (playlist_id, screen_id, position, mashup) VALUES (?, ?, 9, '{\"layout\":\"full\",\"extension_ids\":[1],\"name\":\"m\"}')")
+        .bind(pid)
+        .bind(ms)
+        .execute(&b.state.db)
+        .await
+        .unwrap();
+    b.post(&format!("/playlists/{pid}/clone"), &[("playlist[label]", "Copy3"), ("playlist[name]", "copy3"), ("playlist[mode]", "manual")]).await;
+    let (cs, cn): (i64, String) =
+        sqlx::query_as("SELECT screen_id, (SELECT name FROM screen WHERE id = screen_id) FROM playlist_item WHERE mashup IS NOT NULL AND playlist_id = (SELECT id FROM playlist WHERE name='copy3')")
+            .fetch_one(&b.state.db)
+            .await
+            .unwrap();
+    assert_ne!(cs, ms);
+    assert!(cn.starts_with("mashup-"), "{cn}");
+
     let r = b.delete(&format!("/playlists/{pid}/items/{item}")).await;
     assert_eq!((r.status, r.body.as_str()), (StatusCode::OK, ""));
     let r = b.delete(&format!("/playlists/{pid}")).await;
@@ -76,4 +110,43 @@ async fn playlists_flow() {
     assert_eq!(b.get(&format!("/playlists/{pid}")).await.status, StatusCode::NOT_FOUND);
     let copy: i64 = sqlx::query_scalar("SELECT id FROM playlist WHERE name='copy'").fetch_one(&b.state.db).await.unwrap();
     assert!(b.get(&format!("/playlists/{copy}/screens")).await.contains("htmx-slide"));
+}
+
+#[tokio::test]
+async fn clone_copies_mashup_image_and_cleans_up_on_failure() {
+    let mut b = Browser::logged_in().await;
+    let root = b.state.config.public_root.clone();
+    let uploads = || std::fs::read_dir(root.join("uploads")).map(|d| d.filter_map(|e| e.ok()).filter(|e| e.path().is_file()).count()).unwrap_or(0);
+    b.htmx_post("/playlists", &[("playlist[label]", "Main"), ("playlist[name]", "main"), ("playlist[mode]", "manual")]).await;
+    let pid: i64 = sqlx::query_scalar("SELECT id FROM playlist WHERE name='main'").fetch_one(&b.state.db).await.unwrap();
+    let mid: i64 = sqlx::query_scalar("SELECT id FROM model ORDER BY label LIMIT 1").fetch_one(&b.state.db).await.unwrap();
+    let mashup = r#"{"layout":"full","extension_ids":[1],"name":"m"}"#;
+    let db = b.state.db.clone();
+    let add = |sid: i64, pos: i64| sqlx::query("INSERT INTO playlist_item (playlist_id, screen_id, position, mashup) VALUES (?, ?, ?, ?)").bind(pid).bind(sid).bind(pos).bind(mashup).execute(&db);
+
+    let id = trmnl_byos::render::storage::put(&root, b"png-bytes", "png").unwrap();
+    let data = format!(r#"{{"id":"{id}","storage":"store","metadata":{{"filename":"a.png"}}}}"#);
+    let s1: i64 = sqlx::query_scalar("INSERT INTO screen (model_id, label, name, image_data) VALUES (?, 'A', 'a', ?) RETURNING id").bind(mid).bind(data).fetch_one(&b.state.db).await.unwrap();
+    add(s1, 1).await.unwrap();
+    let before = uploads();
+    b.post(&format!("/playlists/{pid}/clone"), &[("playlist[label]", "C"), ("playlist[name]", "c"), ("playlist[mode]", "manual")]).await;
+    let cloned: String =
+        sqlx::query_scalar("SELECT json_extract(image_data, '$.id') FROM screen WHERE id = (SELECT screen_id FROM playlist_item WHERE playlist_id = (SELECT id FROM playlist WHERE name='c'))")
+            .fetch_one(&b.state.db)
+            .await
+            .unwrap();
+    assert_ne!(cloned, id);
+    assert_eq!(std::fs::read(root.join("uploads").join(&cloned)).unwrap(), b"png-bytes");
+    assert_eq!(uploads(), before + 1);
+
+    // second item references a missing file: clone fails, no new files remain
+    let missing = format!("{}.png", "0".repeat(32));
+    let data = format!(r#"{{"id":"{missing}","storage":"store","metadata":{{"filename":"b.png"}}}}"#);
+    let s2: i64 = sqlx::query_scalar("INSERT INTO screen (model_id, label, name, image_data) VALUES (?, 'B', 'b', ?) RETURNING id").bind(mid).bind(data).fetch_one(&b.state.db).await.unwrap();
+    add(s2, 2).await.unwrap();
+    let before = uploads();
+    b.post(&format!("/playlists/{pid}/clone"), &[("playlist[label]", "D"), ("playlist[name]", "d"), ("playlist[mode]", "manual")]).await;
+    assert_eq!(uploads(), before);
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM playlist WHERE name='d'").fetch_one(&b.state.db).await.unwrap();
+    assert_eq!(n, 0);
 }

@@ -294,6 +294,24 @@ async fn delete(w: Web, Path(id_s): Path<String>) -> R {
     Ok(w.0.empty())
 }
 
+/// Own copy of a mashup item's screen (row + image file) so re-rendering one playlist never touches the other.
+async fn dup_screen(state: &AppState, conn: &mut sqlx::SqliteConnection, written: &mut Vec<String>, screen_id: i64, playlist_id: i64, item_id: i64) -> sqlx::Result<i64> {
+    let s = Screen::find(&mut *conn, screen_id).await?.ok_or(sqlx::Error::RowNotFound)?;
+    let mut data = s.image_data.0.clone();
+    if let Some(old) = s.image_id() {
+        let root = &state.config.public_root;
+        let ext = old.rsplit('.').next().unwrap_or("png");
+        let new = crate::render::storage::read(root, old).and_then(|b| crate::render::storage::put(root, &b, ext)).map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
+        written.push(new.clone());
+        data["id"] = new.into();
+    }
+    let name = format!("mashup-{}-{playlist_id}-{item_id}", chrono::Utc::now().timestamp_millis());
+    let a = attrs(
+        json!({"model_id": s.model_id, "name": name, "label": s.label, "image_data": data, "device_id": s.device_id, "kind": s.kind, "template_id": s.template_id, "extension_id": s.extension_id}),
+    );
+    Ok(Screen::create(&mut *conn, &a).await?.id)
+}
+
 async fn clone(w: Web, Path(id_s): Path<String>, p: Params) -> R {
     let c = w.0;
     let pl = find(&c, &id_s).await?;
@@ -305,12 +323,26 @@ async fn clone(w: Web, Path(id_s): Path<String>, p: Params) -> R {
             return Ok(c.page("Clone Playlist", body));
         }
     };
+    let mut written = Vec::new();
     let result: sqlx::Result<()> = async {
         let mut tx = c.state.db.begin_with("BEGIN IMMEDIATE").await?;
         let copy = Playlist::create(&mut *tx, &a).await?;
         let mut current = None;
         for item in pl.items(&mut *tx).await? {
-            let n = PlaylistItem::create_with_position(&mut *tx, copy.id, 1, &attrs(json!({ "screen_id": item.screen_id }))).await?;
+            let mut a = attrs(serde_json::to_value(&item).expect("item serializes"));
+            for k in ["id", "playlist_id", "position", "created_at", "updated_at"] {
+                a.remove(k);
+            }
+            for k in ["start_at", "stop_at", "hidden_at"] {
+                if let Some(serde_json::Value::String(v)) = a.get_mut(k) {
+                    *v = v.replacen('T', " ", 1);
+                }
+            }
+            if item.mashup.is_some() {
+                let sid = dup_screen(&c.state, &mut tx, &mut written, item.screen_id, copy.id, item.id).await?;
+                a.insert("screen_id".into(), sid.into());
+            }
+            let n = PlaylistItem::create_with_position(&mut *tx, copy.id, 1, &a).await?;
             if pl.current_item_id == Some(item.id) {
                 current = Some(n.id);
             }
@@ -321,6 +353,11 @@ async fn clone(w: Web, Path(id_s): Path<String>, p: Params) -> R {
         tx.commit().await
     }
     .await;
+    if result.is_err() {
+        for id in &written {
+            let _ = crate::render::storage::delete(&c.state.config.public_root, id);
+        }
+    }
     match result {
         Ok(()) => Ok(c.redirect("/playlists")),
         Err(e) => match unique_errors(&e) {
