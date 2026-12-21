@@ -63,7 +63,7 @@ async fn schema_has_every_table_and_user_status_seed() {
 async fn seed_is_idempotent_and_links_palettes() {
     let t = TestApp::seeded().await;
     trmnl_byos::db::seed_embedded(t.pool()).await.unwrap();
-    assert_eq!(Palette::all(t.pool()).await.unwrap().len(), 11);
+    assert_eq!(Palette::all(t.pool()).await.unwrap().len(), 12);
     let v2 = Model::find_by(t.pool(), &attrs(json!({ "name": "v2" }))).await.unwrap().unwrap();
     assert_eq!(v2.width, 1872);
     let mut conn = t.pool().acquire().await.unwrap();
