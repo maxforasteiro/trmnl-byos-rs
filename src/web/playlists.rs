@@ -95,13 +95,13 @@ async fn index_body(c: &Ctx, query: &str) -> sqlx::Result<String> {
 }
 
 /// Drag-and-drop reorder: POSTs the new id order to /playlists/reorder. Delegated on `document` (search swaps
-/// only `.bit-gallery`); inert while a search query is active.
+/// only `.bit-gallery`); inert while a search query is active. Dragover swaps by DOM order (grid-safe, no geometry).
 const REORDER_JS: &str = r#"(()=>{window.reorderToken=__TOKEN__;if(window.reorderDnd)return;window.reorderDnd=1;let d;
 const li=e=>e.target.closest&&e.target.closest('.page-playlists .bit-gallery > li[id]');
 const on=()=>!(document.getElementById('search')||{}).value;
 document.addEventListener('mouseover',e=>{const l=li(e);if(l)l.draggable=on()});
-document.addEventListener('dragstart',e=>{d=on()?li(e):null});
-document.addEventListener('dragover',e=>{const l=li(e);if(!d||!l)return;e.preventDefault();if(d===l||l.parentNode!==d.parentNode)return;const r=l.getBoundingClientRect();l.parentNode.insertBefore(d,e.clientY<r.top+r.height/2?l:l.nextSibling)});
+document.addEventListener('dragstart',e=>{d=on()?li(e):null;if(d){e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',d.id)}});
+document.addEventListener('dragover',e=>{const l=li(e);if(!d||!l)return;e.preventDefault();if(d===l||l.parentNode!==d.parentNode)return;l.parentNode.insertBefore(d,d.compareDocumentPosition(l)&4?l.nextSibling:l)});
 document.addEventListener('dragend',()=>{if(!d)return;const g=d.parentNode;d=null;fetch('/playlists/reorder',{method:'POST',headers:{'X-CSRF-Token':window.reorderToken,'Content-Type':'application/x-www-form-urlencoded'},body:[...g.children].map(c=>'ids[]='+c.id).join('&')})})})();"#;
 
 async fn reorder(w: Web, p: Params) -> R {

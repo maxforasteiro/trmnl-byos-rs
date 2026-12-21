@@ -207,6 +207,7 @@ async fn playlists_reorder_script_uses_delegation() {
     b.post("/playlists", &[("playlist[label]", "a"), ("playlist[name]", "a"), ("playlist[mode]", "manual")]).await;
     for body in [b.get("/playlists").await.body, b.get("/playlists?query=zzz").await.body] {
         assert!(body.contains("document.addEventListener('dragstart'") && body.contains("document.addEventListener('dragover'"), "{body}");
+        assert!(body.contains("setData('text/plain'") && body.contains("effectAllowed='move'") && body.contains("compareDocumentPosition(l)&4") && !body.contains("clientY"));
         assert!(!body.contains(".ondragstart") && !body.contains("querySelectorAll('li')"));
         assert!(body.contains("'X-CSRF-Token':window.reorderToken") && body.contains(&format!("window.reorderToken=\"{}\"", b.csrf)));
     }
