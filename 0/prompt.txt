@@ -1,0 +1,9 @@
+can you run a benchmark between the rust implementation, the ruby implementation and the php implementation of the trmnl byos?
+
+---
+
+you can check on the gh org usetrmnl for both versions
+
+---
+
+open a PR to fix the rust problem returning 500 for too many requests
