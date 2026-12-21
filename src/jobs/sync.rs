@@ -62,11 +62,11 @@ async fn get_list<T: DeserializeOwned>(state: &AppState, url: &str) -> Result<Ve
 /// Palettes, then (only on success) models. Errors retry the job (Ruby: HTTP errors escape).
 pub async fn sync_models(state: &AppState, base: &str) -> Result<()> {
     let palettes: Vec<RemotePalette> = get_list(state, &format!("{base}/palettes")).await?;
-    let mut tx = state.db.begin().await?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     Palette::sync(&mut tx, &palettes).await?;
     tx.commit().await?;
     let models: Vec<RemoteModel> = get_list(state, &format!("{base}/models")).await?;
-    let mut tx = state.db.begin().await?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     Model::sync(&mut tx, &models).await?;
     tx.commit().await?;
     tracing::info!(palettes = palettes.len(), models = models.len(), "model synchronizer done");

@@ -144,7 +144,7 @@ pub async fn index(w: Web, p: Params) -> R {
 pub(super) async fn install_files(c: &Ctx, files: &[(String, Vec<u8>)]) -> Result<i64, String> {
     let (a, exchanges) = catalog::transform(files)?;
     let result: sqlx::Result<Extension> = async {
-        let mut tx = c.state.db.begin().await?;
+        let mut tx = c.state.db.begin_with("BEGIN IMMEDIATE").await?;
         let ext = Extension::create(&mut *tx, &a).await?;
         for mut e in exchanges {
             e.insert("extension_id".into(), ext.id.into());

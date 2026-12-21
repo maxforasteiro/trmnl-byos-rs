@@ -81,7 +81,7 @@ impl Firmware {
     }
 
     pub async fn create_with_models(pool: &SqlitePool, attrs: &Attrs, model_ids: &[i64]) -> sqlx::Result<Self> {
-        let mut tx = pool.begin().await?;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let fw = Self::create(&mut *tx, attrs).await?;
         FirmwareModel::create_all(&mut tx, fw.id, model_ids).await?;
         tx.commit().await?;
@@ -89,7 +89,7 @@ impl Firmware {
     }
 
     pub async fn update_with_models(pool: &SqlitePool, id: i64, attrs: &Attrs, model_ids: &[i64]) -> sqlx::Result<Option<Self>> {
-        let mut tx = pool.begin().await?;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let Some(fw) = Self::update(&mut *tx, id, attrs).await? else { return Ok(None) };
         FirmwareModel::update_all(&mut tx, id, model_ids).await?;
         tx.commit().await?;

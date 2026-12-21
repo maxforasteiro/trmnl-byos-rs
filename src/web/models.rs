@@ -406,7 +406,7 @@ async fn clone(w: Web, Path(id_s): Path<String>, p: Params) -> R {
             let mut conn = c.state.db.acquire().await?;
             let ids: Vec<i64> = orig.palettes(&mut conn).await?.iter().map(|p| p.id).collect();
             drop(conn);
-            let mut tx = c.state.db.begin().await?;
+            let mut tx = c.state.db.begin_with("BEGIN IMMEDIATE").await?;
             ModelPalette::create_all(&mut tx, m.id, &ids).await?;
             tx.commit().await?;
             Ok(c.redirect("/models"))

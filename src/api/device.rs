@@ -262,7 +262,7 @@ pub async fn log(State(state): State<AppState>, headers: HeaderMap, body: Bytes)
     if !errors.is_empty() {
         return Err(invalid(json!({ "logs": errors })));
     }
-    let mut tx = state.db.begin().await?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     for r in &rows {
         DeviceLog::create(&mut *tx, r).await.map_err(|e| AppError::from_db(e, Some(r)).instance("/api/log"))?;
     }

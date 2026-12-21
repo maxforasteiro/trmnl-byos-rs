@@ -52,7 +52,7 @@ impl User {
         if !valid_email(email) {
             return Err(sqlx::Error::Protocol("CHECK constraint failed: valid_email".into()));
         }
-        let mut tx = pool.begin().await?;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let first: bool = sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM \"user\")").fetch_one(&mut *tx).await?;
         let mut a = attrs.clone();
         a.entry("status_id").or_insert((if first { user_status::VERIFIED } else { user_status::UNVERIFIED }).into());
