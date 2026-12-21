@@ -183,3 +183,33 @@ async fn extension_screen_job_renders_when_chrome_is_available() {
     let screens = trmnl_byos::models::screen::Screen::all(t.pool()).await.unwrap();
     assert_eq!((screens.len(), screens[0].name.as_str()), (1, "extension-w"));
 }
+
+#[tokio::test]
+async fn cache_headers_expiry_is_absolute_and_ignores_uncacheable_sources() {
+    let t = TestApp::new().await;
+    let json_with = |cc: &'static str, delay: u64| {
+        get(move || async move {
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+            ([("content-type", "application/json"), ("cache-control", cc)], "{}")
+        })
+    };
+    let router =
+        Router::new().route("/a", json_with("max-age=1", 0)).route("/d", json_with("max-age=600", 0)).route("/b", json_with("no-store", 2500)).route("/c", json_with("no-cache, max-age=60", 0));
+    let base = serve(router).await;
+    let (_, ex) = poll_ext(&t, &base, "BASE/a BASE/b BASE/c BASE/d", "").await;
+    let stored = || async { ExtensionExchange::find(t.pool(), ex.id).await.unwrap().unwrap().expires.0 };
+
+    // Off by default: nothing stored.
+    exchange::refresh(&t.state, &ex).await.unwrap();
+    assert!(stored().await.is_empty());
+
+    sqlx::query("UPDATE extension SET honor_cache_headers = 1").execute(t.pool()).await.unwrap();
+    let start = trmnl_byos::models::now();
+    exchange::refresh(&t.state, &ex).await.unwrap();
+    // /b and /c are non-cacheable and dropped; /a (max-age=1) and /d (max-age=600, fetched after the 2.5s /b delay)
+    // are both kept, each anchored at its own header time.
+    let mut at: Vec<i64> = stored().await.iter().map(|e| (chrono::NaiveDateTime::parse_from_str(e, "%Y-%m-%d %H:%M:%S").unwrap() - start).num_seconds()).collect();
+    at.sort();
+    assert_eq!(at.len(), 2, "{at:?}");
+    assert!((0..=2).contains(&at[0]) && (600..=604).contains(&at[1]), "{at:?}");
+}

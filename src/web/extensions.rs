@@ -135,6 +135,7 @@ fn record_fields(e: &Extension) -> Fields {
         ("interval", e.interval.to_string()),
         ("unit", e.unit.clone()),
         ("last_day_of_month", if e.last_day_of_month { "1" } else { "0" }.into()),
+        ("honor_cache_headers", if e.honor_cache_headers { "1" } else { "0" }.into()),
         ("start_at", e.start_at.format("%Y-%m-%dT%H:%M:%S").to_string()),
         ("days", e.days.0.join(",")),
         ("url", e.data.get("url").and_then(Value::as_str).unwrap_or_default().to_owned()),
@@ -237,7 +238,7 @@ fn fields_html(c: &FormCtx) -> String {
     let units: Vec<(String, String)> = ["none", "minute", "hour", "day", "week", "month"].iter().map(|u| (capitalize(u), (*u).to_owned())).collect();
     let days: Vec<String> = v("days").split(',').filter(|d| !d.is_empty()).map(str::to_owned).collect();
     let schedule = format!(
-        r#"<fieldset class="column" x-data="{{unit: '{}'}}"><legend class="legend">Schedule</legend>{}{}{}<div class="bit-toggle-field" x-show="unit === 'week'"><h2 class="bit-toggle-label">Days{}</h2>{}</div>{}</fieldset>"#,
+        r#"<fieldset class="column" x-data="{{unit: '{}'}}"><legend class="legend">Schedule</legend>{}{}{}<div class="bit-toggle-field" x-show="unit === 'week'"><h2 class="bit-toggle-label">Days{}</h2>{}</div>{}{}</fieldset>"#,
         esc(&v("unit")),
         field(
             e,
@@ -266,6 +267,16 @@ fn fields_html(c: &FormCtx) -> String {
                 "{}{}",
                 checkbox_switch("extension_last_day_of_month", "extension[last_day_of_month]", bool_param(f, "last_day_of_month")),
                 label_for("extension_last_day_of_month", "Last Day Of Month", Some("last_day_of_month"))
+            )
+        ),
+        form_field_attrs(
+            "honor_cache_headers",
+            e,
+            "",
+            &format!(
+                "{}{}",
+                checkbox_switch("extension_honor_cache_headers", "extension[honor_cache_headers]", bool_param(f, "honor_cache_headers")),
+                label_for("extension_honor_cache_headers", "Honor Cache Headers", None)
             )
         ),
     );
@@ -550,6 +561,7 @@ fn parse(f: &Fields) -> Result<Attrs, Errors> {
     }
     a.insert("days".into(), json!(f.get("days").map(|d| d.split(',').filter(|s| !s.is_empty()).collect::<Vec<_>>()).unwrap_or_default()));
     a.insert("last_day_of_month".into(), bool_param(f, "last_day_of_month").into());
+    a.insert("honor_cache_headers".into(), bool_param(f, "honor_cache_headers").into());
     match f.get("start_at").map(|v| v.trim()).filter(|v| !v.is_empty()) {
         None => add_error(&mut e, "start_at", "must be filled"),
         Some(v) => match parse_start(v) {

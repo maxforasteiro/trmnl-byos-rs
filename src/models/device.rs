@@ -179,7 +179,7 @@ impl Device {
     }
 
     /// Seconds until the device should wake.
-    pub fn refresh_rate_until_wake(&self, at: NaiveDateTime) -> i64 {
+    pub fn refresh_rate_until_wake(&self, at: NaiveDateTime, play: Option<i64>) -> i64 {
         if self.sleeping(at) {
             let stop = self.sleep_stop_at.unwrap_or_default();
             (stop - at.time()).num_seconds().rem_euclid(86400).max(1)
@@ -190,7 +190,7 @@ impl Device {
         } else if self.guested(at) {
             self.refresh_rate.min(self.screen_duration_until(at)).max(1)
         } else {
-            self.refresh_rate
+            play.unwrap_or(self.refresh_rate)
         }
     }
 

@@ -25,9 +25,15 @@ pub struct PlaylistItem {
     pub mashup: Option<Json<serde_json::Value>>,
     /// small|regular|large|xlarge
     pub text_scale_level: Option<String>,
+    /// Seconds this item stays on screen; falls back to the device refresh rate.
+    pub refresh_rate: Option<i64>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }
+
+/// Allowed per-item play duration / effective refresh override (seconds); protects device battery.
+pub const MIN_REFRESH_SECS: i64 = 30;
+pub const MAX_REFRESH_SECS: i64 = 86_400;
 
 impl Table for PlaylistItem {
     const TABLE: &'static str = "playlist_item";
@@ -44,6 +50,7 @@ impl Table for PlaylistItem {
         "hidden_at",
         "mashup",
         "text_scale_level",
+        "refresh_rate",
         "created_at",
         "updated_at",
     ];

@@ -148,7 +148,7 @@ async fn show_body(c: &Ctx, d: &Device) -> sqlx::Result<String> {
         + &dl_row("Playlist", Some("playlist"), &plist)
         + &dl_row_class("MAC Address", Some("mac_address"), "value bit-secret", &esc(d.mac_address.as_deref().unwrap_or_default()))
         + &dl_row_class("API Key", Some("api_key"), "value bit-secret", &esc(d.api_key.as_deref().unwrap_or_default()))
-        + &dl_row("Refresh Rate", Some("refresh_rate"), &d.refresh_rate_until_wake(now).to_string())
+        + &dl_row("Refresh Rate", Some("refresh_rate"), &d.refresh_rate_until_wake(now, None).to_string())
         + &dl_row("Image Timeout", Some("image_timeout"), &d.image_timeout.to_string())
         + &dl_row("Image Cached", Some("image_cached"), &boolean(d.image_cached))
         + &dl_row("Dimensions", None, &format!("{}x{}", m.width, m.height))

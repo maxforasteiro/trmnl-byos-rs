@@ -38,10 +38,12 @@ pub async fn refresh(state: &AppState, ex: &ExtensionExchange) -> Result<()> {
     let client = fetch::client(&state.config)?;
     let mut data = ex.data.0.as_object().cloned().unwrap_or_default();
     let mut errors = Map::new();
+    let mut expires: Vec<String> = Vec::new();
     for (i, req) in requests.iter().enumerate() {
         let key = format!("source_{}", i + 1);
         match fetch::fetch(&client, req).await {
-            Ok(v) => {
+            Ok((v, exp)) => {
+                expires.extend(exp.map(|e| e.format("%Y-%m-%d %H:%M:%S").to_string()));
                 data.insert(key, v);
             }
             Err(e) => {
@@ -50,7 +52,10 @@ pub async fn refresh(state: &AppState, ex: &ExtensionExchange) -> Result<()> {
             }
         }
     }
-    let a: Attrs = attrs(json!({ "data": data, "errors": errors, "refreshed_at": now().format("%Y-%m-%d %H:%M:%S").to_string() }));
+    if !ext.honor_cache_headers {
+        expires.clear();
+    }
+    let a: Attrs = attrs(json!({ "data": data, "errors": errors, "refreshed_at": now().format("%Y-%m-%d %H:%M:%S").to_string(), "expires": expires }));
     ExtensionExchange::update(&state.db, ex.id, &a).await?;
     Ok(())
 }
@@ -147,6 +152,7 @@ mod tests {
             data: Json(data),
             errors: Json(json!({})),
             refreshed_at: None,
+            expires: Json(vec![]),
             created_at: n,
             updated_at: n,
         }
