@@ -292,6 +292,7 @@ A and C in parallel -> B and D (D needs A/C schema only for template columns; B 
 * ImageMagick pipeline: keep the pure-Rust `image` pipeline.
 * Livewire/Flux UI: keep Terminus-style server-rendered HTML (`src/web/*`).
 * Redis/queue: keep SQLite jobs.
+* Manual refresh (larapaper #281): a button wake re-renders the selected extension screen before answering (detached render, one shared render per extension/device for concurrent wakes, wait capped by `MANUAL_REFRESH_TIMEOUT`, default 8 s) and serves the reloaded screen. On timeout or error it serves the cached screen (the render still completes in the background). Non-extension screens are served as stored.
 
 ## Underscore request headers (`special_function`)
 

@@ -23,6 +23,8 @@ pub struct Config {
     pub api_uri: Option<String>,
     pub ferrum_default_timeout: u64,
     pub ferrum_process_timeout: u64,
+    /// Max seconds a manual (button) wake waits for a fresh extension render before serving the cached screen.
+    pub manual_refresh_timeout: u64,
     pub fonts_root: PathBuf,
     pub git_latest_sha: Option<String>,
     pub git_tag: Option<String>,
@@ -117,6 +119,7 @@ impl Config {
             api_uri: s("API_URI"),
             ferrum_default_timeout: pos("FERRUM_DEFAULT_TIMEOUT", 60)?,
             ferrum_process_timeout: pos("FERRUM_PROCESS_TIMEOUT", 60)?,
+            manual_refresh_timeout: pos("MANUAL_REFRESH_TIMEOUT", 8)?,
             fonts_root: s("FONTS_ROOT").map(PathBuf::from).unwrap_or_else(|| public_root.join("fonts")),
             git_latest_sha: s("GIT_LATEST_SHA"),
             git_tag: s("GIT_TAG"),
