@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_015958m6a8DBSZWqXNYh3Doi",
+  "agent_id": "ses_d683de0ebffe2TJ2gc0LS36kaa",
+  "subagent_type": "general",
+  "task_description": "PR12 rebase",
+  "token_usage": {
+    "input_tokens": 10,
+    "cache_creation_tokens": 119343,
+    "cache_read_tokens": 199299,
+    "output_tokens": 1138,
+    "api_call_count": 4
+  },
+  "started_at": "2026-12-21T10:39:28.418+01:00",
+  "completed_at": "2026-12-21T16:02:37.348207+01:00"
+}

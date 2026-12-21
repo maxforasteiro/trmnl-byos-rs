@@ -1,0 +1,5 @@
+babysit the PRs, check for comments and failing ci and fix them all
+
+---
+
+deploy the new version on my nas.local

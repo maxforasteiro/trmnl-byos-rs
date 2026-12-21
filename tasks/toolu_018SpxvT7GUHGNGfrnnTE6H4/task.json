@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_018SpxvT7GUHGNGfrnnTE6H4",
+  "agent_id": "ses_d683df81dffeZVfWrEDb9dRfW1",
+  "subagent_type": "general",
+  "task_description": "PR10 rebase onto main",
+  "token_usage": {
+    "input_tokens": 20,
+    "cache_creation_tokens": 137812,
+    "cache_read_tokens": 1049483,
+    "output_tokens": 3247,
+    "api_call_count": 9
+  },
+  "started_at": "2026-12-21T11:41:33.527+01:00",
+  "completed_at": "2026-12-21T16:02:36.681826+01:00"
+}
