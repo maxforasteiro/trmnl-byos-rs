@@ -1,0 +1,49 @@
+{
+  "cli_version": "0.14.0",
+  "checkpoint_id": "01MABXQVF3RM7NMDYCZTP8QBKT",
+  "strategy": "manual-commit",
+  "branch": "feat/132-playlist-override",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "src/api/device.rs",
+    "src/api/interrupts.rs",
+    "tests/api_manage.rs"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 14,
+    "cache_creation_tokens": 5395,
+    "cache_read_tokens": 774193,
+    "output_tokens": 2582,
+    "api_call_count": 5,
+    "subagent_tokens": {
+      "input_tokens": 42,
+      "cache_creation_tokens": 60274,
+      "cache_read_tokens": 175741,
+      "output_tokens": 3727,
+      "api_call_count": 14
+    }
+  },
+  "redaction": {
+    "replacements": 16,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 16,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
