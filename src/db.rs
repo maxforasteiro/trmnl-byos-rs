@@ -61,7 +61,8 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_read_then_write_txs_do_not_hit_busy() {
-        let path = std::env::temp_dir().join(format!("busy-{}.db", std::process::id()));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("busy.db");
         let pool = connect(&format!("sqlite://{}?mode=rwc", path.display())).await.unwrap();
         sqlx::query("CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER)").execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO t (id, n) VALUES (1, 0)").execute(&pool).await.unwrap();
@@ -81,6 +82,6 @@ mod tests {
         }
         let n: i64 = sqlx::query_scalar("SELECT n FROM t").fetch_one(&pool).await.unwrap();
         assert_eq!(n, 64);
-        let _ = std::fs::remove_file(&path);
+        pool.close().await;
     }
 }
