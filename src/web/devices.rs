@@ -264,7 +264,7 @@ async fn form_body(c: &Ctx, d: Option<&Device>, f: &Fields, errors: &Errors) -> 
     let scale_opts: Vec<(String, String)> =
         std::iter::once(("Default".to_owned(), String::new())).chain(crate::render::mashup::SCALE_LEVELS.iter().map(|s| (capitalize(s), (*s).to_owned()))).collect();
     let fieldset = format!(
-        r#"<fieldset class="column">{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}</fieldset>"#,
+        r#"<fieldset class="column">{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}</fieldset>"#,
         field(errors, "label", "device_label", "Label", None, &text_input("device_label", "device[label]", val(f, "label", ""), r#"autocomplete="off""#)),
         field(
             errors,

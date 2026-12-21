@@ -189,9 +189,9 @@ pub async fn display(State(state): State<AppState>, headers: HeaderMap) -> AppRe
     drop(conn);
     if let Some(fw) = linked.iter().max_by_key(|f| version_key(&f.version)) {
         firmware_url = fw.attachment_id().map(|id| format!("{base}{}", super::upload_path(id)));
-        update_firmware = device.firmware_needs_update(fw, now());
+        update_firmware = device.firmware_needs_update(fw, at);
         if update_firmware {
-            device.record_firmware_offer(pool, fw, now()).await?;
+            device.record_firmware_offer(pool, fw, at).await?;
         }
     }
 
