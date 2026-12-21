@@ -90,18 +90,19 @@ async fn index_body(c: &Ctx, query: &str) -> sqlx::Result<String> {
         tips,
         popovers: popover("playlists/index", "overview"),
     });
-    if query.is_empty() && !list.is_empty() {
-        // The CSRF token is substituted JSON-escaped (hex today).
-        return Ok(page + &format!(r#"<script>{REORDER_JS}</script>"#).replace("__TOKEN__", &serde_json::to_string(c.csrf()).unwrap_or_default()));
-    }
-    Ok(page)
+    // The CSRF token is substituted JSON-escaped (hex today).
+    Ok(page + &format!(r#"<script>{REORDER_JS}</script>"#).replace("__TOKEN__", &serde_json::to_string(c.csrf()).unwrap_or_default()))
 }
 
-/// Drag-and-drop reorder: POSTs the new id order to /playlists/reorder.
-const REORDER_JS: &str = r#"(()=>{const g=document.querySelector('.page-playlists .bit-gallery');if(!g||g.dataset.dnd)return;g.dataset.dnd=1;let d;
-g.querySelectorAll('li').forEach(li=>{li.draggable=true;li.ondragstart=()=>{d=li};
-li.ondragover=e=>{e.preventDefault();if(!d||d===li)return;const r=li.getBoundingClientRect();g.insertBefore(d,e.clientY<r.top+r.height/2?li:li.nextSibling)};
-li.ondragend=()=>{fetch('/playlists/reorder',{method:'POST',headers:{'X-CSRF-Token':__TOKEN__,'Content-Type':'application/x-www-form-urlencoded'},body:[...g.children].map(c=>'ids[]='+c.id).join('&')});d=null}})})();"#;
+/// Drag-and-drop reorder: POSTs the new id order to /playlists/reorder. Delegated on `document` (search swaps
+/// only `.bit-gallery`); inert while a search query is active.
+const REORDER_JS: &str = r#"(()=>{window.reorderToken=__TOKEN__;if(window.reorderDnd)return;window.reorderDnd=1;let d;
+const li=e=>e.target.closest&&e.target.closest('.page-playlists .bit-gallery > li[id]');
+const on=()=>!(document.getElementById('search')||{}).value;
+document.addEventListener('mouseover',e=>{const l=li(e);if(l)l.draggable=on()});
+document.addEventListener('dragstart',e=>{d=on()?li(e):null});
+document.addEventListener('dragover',e=>{const l=li(e);if(!d||!l)return;e.preventDefault();if(d===l||l.parentNode!==d.parentNode)return;const r=l.getBoundingClientRect();l.parentNode.insertBefore(d,e.clientY<r.top+r.height/2?l:l.nextSibling)});
+document.addEventListener('dragend',()=>{if(!d)return;const g=d.parentNode;d=null;fetch('/playlists/reorder',{method:'POST',headers:{'X-CSRF-Token':window.reorderToken,'Content-Type':'application/x-www-form-urlencoded'},body:[...g.children].map(c=>'ids[]='+c.id).join('&')})})})();"#;
 
 async fn reorder(w: Web, p: Params) -> R {
     let ids = p.ids("ids");

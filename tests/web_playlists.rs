@@ -192,11 +192,22 @@ async fn playlists_reorder_script_and_header_csrf() {
     let mut b = Browser::logged_in().await;
     b.post("/playlists", &[("playlist[label]", "a"), ("playlist[name]", "a"), ("playlist[mode]", "manual")]).await;
     let body = b.get("/playlists").await.body;
-    assert!(body.contains(&format!("'X-CSRF-Token':\"{}\"", b.csrf)), "{body}");
+    assert!(body.contains("'X-CSRF-Token':window.reorderToken") && body.contains(&format!("window.reorderToken=\"{}\"", b.csrf)), "{body}");
     let id: i64 = sqlx::query_scalar("SELECT id FROM playlist").fetch_one(&b.state.db).await.unwrap();
     let csrf = b.csrf.clone();
     let r = b.request("POST", "/playlists/reorder", &[("x-csrf-token", &csrf)], Some("application/x-www-form-urlencoded".into()), format!("ids[]={id}").into_bytes()).await;
     assert_eq!(r.status, StatusCode::OK);
     let r = b.request("POST", "/playlists/reorder", &[], Some("application/x-www-form-urlencoded".into()), format!("ids[]={id}").into_bytes()).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn playlists_reorder_script_uses_delegation() {
+    let mut b = Browser::logged_in().await;
+    b.post("/playlists", &[("playlist[label]", "a"), ("playlist[name]", "a"), ("playlist[mode]", "manual")]).await;
+    for body in [b.get("/playlists").await.body, b.get("/playlists?query=zzz").await.body] {
+        assert!(body.contains("document.addEventListener('dragstart'") && body.contains("document.addEventListener('dragover'"), "{body}");
+        assert!(!body.contains(".ondragstart") && !body.contains("querySelectorAll('li')"));
+        assert!(body.contains("'X-CSRF-Token':window.reorderToken") && body.contains(&format!("window.reorderToken=\"{}\"", b.csrf)));
+    }
 }
