@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_016HP1WWW56fsNQuPGhWbMLT",
+  "agent_id": "ses_d683e1049ffeZffbeKTTdAIdtN",
+  "subagent_type": "general",
+  "task_description": "#357 harden reorder",
+  "token_usage": {
+    "input_tokens": 8,
+    "cache_creation_tokens": 2205,
+    "cache_read_tokens": 143108,
+    "output_tokens": 1768,
+    "api_call_count": 3
+  },
+  "started_at": "2026-12-21T09:55:02.191+01:00",
+  "completed_at": "2026-12-21T10:03:46.92962+01:00"
+}
