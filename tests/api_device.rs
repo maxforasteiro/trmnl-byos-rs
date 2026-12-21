@@ -555,3 +555,19 @@ async fn button_wake_refreshes_screen_whose_model_differs_from_the_device() {
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM screen WHERE name = 'extension-x'").fetch_one(t.pool()).await.unwrap();
     assert_eq!(n, 1, "no stray screen under the device's model");
 }
+
+#[tokio::test]
+async fn button_wake_in_guest_mode_keeps_the_guest_screen_and_skips_extension_refresh() {
+    let (chrome, calls) = fake_chrome(0, false).await;
+    let t = Env::with(true, &[("CHROME_URL", chrome)]).await;
+    let (key, id) = api_key(&t).await;
+    let (first, _) = two_screen_playlist(&t, id).await;
+    let e = sqlx::query_scalar::<_, i64>("INSERT INTO extension (name, label, kind, template) VALUES ('x', 'x', 'webhook', '<p>hi</p>') RETURNING id").fetch_one(t.pool()).await.unwrap();
+    sqlx::query("UPDATE screen SET extension_id = ?, name = 'extension-x' WHERE id = ?").bind(e).bind(first).execute(t.pool()).await.unwrap();
+    Device::update(t.pool(), id, &attrs(json!({ "command": "guest", "screen_duration": 60 }))).await.unwrap();
+    call(&t, "/api/display", &[("Access-Token", &key), ("Update-Source", "button")]).await;
+    let guest = current_screen(&t, id).await;
+    assert_ne!(guest, first);
+    assert_eq!(Screen::find(t.pool(), guest).await.unwrap().unwrap().kind, "guest");
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0, "the guest screen is not re-rendered as an extension refresh");
+}
