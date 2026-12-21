@@ -1,0 +1,47 @@
+{
+  "cli_version": "0.14.0",
+  "checkpoint_id": "01MAC00EVN25E3KCT8P98NEH45",
+  "strategy": "manual-commit",
+  "branch": "feat/296-update-recipe",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "src/web/extensions/catalog.rs"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 4,
+    "cache_creation_tokens": 1426,
+    "cache_read_tokens": 204991,
+    "output_tokens": 240,
+    "api_call_count": 1,
+    "subagent_tokens": {
+      "input_tokens": 20,
+      "cache_creation_tokens": 18412,
+      "cache_read_tokens": 951097,
+      "output_tokens": 8808,
+      "api_call_count": 9
+    }
+  },
+  "redaction": {
+    "replacements": 22,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 20,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
