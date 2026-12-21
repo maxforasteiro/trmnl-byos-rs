@@ -185,6 +185,8 @@ impl Device {
             self.screen_duration_until(at)
         } else if self.refreshable(at) {
             FAST_REFRESH
+        } else if self.guested(at) {
+            self.refresh_rate.min(self.screen_duration_until(at)).max(1)
         } else {
             self.refresh_rate
         }

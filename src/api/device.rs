@@ -165,7 +165,8 @@ pub async fn display(State(state): State<AppState>, headers: HeaderMap) -> AppRe
         .map(str::to_owned)
         .or_else(|| ["action", "wake_reason"].iter().find_map(|k| h.get(*k).and_then(Value::as_str)).map(str::to_owned));
     let configured = device.command.clone();
-    let outcome = interrupts::interrupt(&state, &device, event.as_deref()).await?;
+    let at = now();
+    let outcome = interrupts::interrupt(&state, &device, event.as_deref(), at).await?;
     let device = Device::find(pool, device.id).await?.ok_or_else(invalid_api_key)?;
     let base = base_url(&state, &headers);
 
@@ -185,7 +186,6 @@ pub async fn display(State(state): State<AppState>, headers: HeaderMap) -> AppRe
         update_firmware = device.firmware_update && device.firmware_version.as_deref() != Some(fw.version.as_str());
     }
 
-    let at = now();
     Ok(Json(Display {
         filename,
         image_url: path.map(|p| format!("{base}{p}")),

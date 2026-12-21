@@ -7,7 +7,7 @@ use super::upload_path;
 use crate::{
     error::{AppError, AppResult},
     jobs::kind,
-    models::{Attrs, attrs, device::Device, now, playlist::Playlist, playlist_item::PlaylistItem, screen::Screen},
+    models::{Attrs, attrs, device::Device, playlist::Playlist, playlist_item::PlaylistItem, screen::Screen},
     render,
     state::AppState,
 };
@@ -201,8 +201,7 @@ async fn run_command(state: &AppState, device: &Device, command: &str, at: Naive
 }
 
 /// `Screens::Interrupter.call(device, event:)`.
-pub async fn interrupt(state: &AppState, device: &Device, event: Option<&str>) -> AppResult<Outcome> {
-    let at = now();
+pub async fn interrupt(state: &AppState, device: &Device, event: Option<&str>, at: NaiveDateTime) -> AppResult<Outcome> {
     match event {
         Some(e) if BUTTONS.contains(&e) => {
             let command = device.command.clone();

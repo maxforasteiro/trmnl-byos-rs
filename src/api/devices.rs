@@ -17,7 +17,7 @@ use super::{
 use crate::{
     auth::ApiUser,
     error::{AppError, AppResult, Problem},
-    models::{Attrs, attrs, device::Device, model::Model, playlist::Playlist, screen::Screen},
+    models::{Attrs, attrs, device::Device, model::Model, now, playlist::Playlist, screen::Screen},
     render,
     state::AppState,
 };
@@ -157,6 +157,10 @@ pub async fn update(_: ApiUser, State(state): State<AppState>, Path(raw): Path<S
     let next = a.get("command").and_then(Value::as_str).unwrap_or(&current.command);
     if !(current.command == "pause" && next == "pause") {
         a.insert("paused_at".into(), Value::Null);
+    }
+    // Starts the timed override: `guested()` counts `screen_duration` seconds from `commanded_at`.
+    if a.get("command").and_then(Value::as_str) == Some("guest") {
+        a.insert("commanded_at".into(), now().format("%Y-%m-%d %H:%M:%S%.3f").to_string().into());
     }
     let d = Device::update(&state.db, did, &a).await.map_err(|e| AppError::from_db(e, Some(&a)).instance(INSTANCE))?;
     let d = d.ok_or_else(AppError::not_found)?;
