@@ -1,0 +1,8 @@
+{
+  "tool_use_id": "toolu_01WjZg8pnz2gbq4DunQHeaLS",
+  "agent_id": "ses_d683deabcffehxPivXsc1ddbLO",
+  "subagent_type": "general",
+  "task_description": "PR11 rebase + bot comment",
+  "started_at": "2026-12-21T10:39:25.843+01:00",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}
