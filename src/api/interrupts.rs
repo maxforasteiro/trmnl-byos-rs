@@ -245,27 +245,27 @@ type Gate = Arc<tokio::sync::Mutex<Option<(Instant, Option<String>)>>>;
 /// After a failed render, wakes within this window reuse the failure instead of hitting the renderer again.
 const FAILURE_BACKOFF: Duration = Duration::from_secs(5);
 
-/// One gate per (extension, device): concurrent manual wakes share a single render attempt and its outcome.
+/// One gate per (extension, screen model, device): concurrent manual wakes share a single render attempt and its outcome.
 /// Idle gates (no waiter, no recent failure) are pruned on lookup.
-fn gate(state: &AppState, ext: i64, device: i64) -> Gate {
+fn gate(state: &AppState, ext: i64, model: i64, device: i64) -> Gate {
     let mut gates = state.refresh_gates.lock().unwrap();
     gates.retain(|_, g| Arc::strong_count(g) > 1 || g.try_lock().map_or(true, |a| a.as_ref().is_some_and(|(t, e)| e.is_some() && t.elapsed() < FAILURE_BACKOFF)));
-    gates.entry((ext, device)).or_default().clone()
+    gates.entry((ext, model, device)).or_default().clone()
 }
 
 /// Render the extension screen now, unless another wake's attempt finished after this one started (reuse its
 /// outcome, errors included) or failed within `FAILURE_BACKOFF`. Runs detached so a timed-out wait never cancels
 /// a render midway (it still lands for the next view).
-async fn render_once(state: &AppState, ext: i64, device: i64, wait: Duration) -> anyhow::Result<()> {
-    let (started, gate, state) = (Instant::now(), gate(state, ext, device), state.clone());
+async fn render_once(state: &AppState, ext: i64, model: i64, device: i64, wait: Duration) -> anyhow::Result<()> {
+    let (started, gate, state) = (Instant::now(), gate(state, ext, model, device), state.clone());
     let task = tokio::spawn(async move {
         let mut last = gate.lock().await;
-        if let Some((at, outcome)) = &*last {
-            if *at >= started || (outcome.is_some() && at.elapsed() < FAILURE_BACKOFF) {
-                return outcome.as_deref().map_or(Ok(()), |e| Err(anyhow::anyhow!("{e}")));
-            }
+        if let Some((at, outcome)) = &*last
+            && (*at >= started || (outcome.is_some() && at.elapsed() < FAILURE_BACKOFF))
+        {
+            return outcome.as_deref().map_or(Ok(()), |e| Err(anyhow::anyhow!("{e}")));
         }
-        let result = crate::extensions::generate::upsert_screen(&state, ext, None, Some(device)).await;
+        let result = crate::extensions::generate::upsert_screen(&state, ext, Some(model), Some(device)).await;
         *last = Some((Instant::now(), result.as_ref().err().map(|e| format!("{e:#}"))));
         result
     });
@@ -280,7 +280,7 @@ async fn freshen(state: &AppState, device: i64, shown: Outcome) -> Outcome {
     let result: anyhow::Result<Option<Shown>> = async {
         let Some(screen) = Screen::find(&state.db, screen_id).await? else { return Ok(None) };
         let Some(ext) = screen.extension_id else { return Ok(None) };
-        render_once(state, ext, device, Duration::from_secs(state.config.manual_refresh_timeout)).await?;
+        render_once(state, ext, screen.model_id, device, Duration::from_secs(state.config.manual_refresh_timeout)).await?;
         Ok(Screen::find(&state.db, screen_id).await?.map(|s| Shown::screen(&s)))
     }
     .await;

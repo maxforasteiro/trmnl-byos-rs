@@ -536,3 +536,22 @@ async fn button_wake_returns_the_command_selected_screen_when_selection_changes(
     assert!(r["image_url"].is_string());
     assert_eq!(r["filename"].as_str(), fresh.image_name_with_timestamp().as_deref());
 }
+
+#[tokio::test]
+async fn button_wake_refreshes_screen_whose_model_differs_from_the_device() {
+    let (chrome, _) = fake_chrome(0, false).await;
+    let t = Env::with(true, &[("CHROME_URL", chrome)]).await;
+    let (key, id) = api_key(&t).await;
+    let (first, _) = two_screen_playlist(&t, id).await;
+    let device_model = Device::find(t.pool(), id).await.unwrap().unwrap().model_id;
+    let other: i64 = sqlx::query_scalar("SELECT id FROM model WHERE id != ? AND bit_depth IN (1, 2) ORDER BY width * height LIMIT 1").bind(device_model).fetch_one(t.pool()).await.unwrap();
+    let e = sqlx::query_scalar::<_, i64>("INSERT INTO extension (name, label, kind, template) VALUES ('x', 'x', 'webhook', '<p>hi</p>') RETURNING id").fetch_one(t.pool()).await.unwrap();
+    sqlx::query("UPDATE screen SET extension_id = ?, name = 'extension-x', model_id = ? WHERE id = ?").bind(e).bind(other).bind(first).execute(t.pool()).await.unwrap();
+    Device::update(t.pool(), id, &attrs(json!({ "command": "screen_first" }))).await.unwrap();
+    let r = body_json(call(&t, "/api/display", &[("Access-Token", &key), ("Update-Source", "button")]).await).await;
+    let fresh = Screen::find(t.pool(), first).await.unwrap().unwrap();
+    assert!(r["image_url"].is_string());
+    assert_eq!(r["filename"].as_str(), fresh.image_name_with_timestamp().as_deref());
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM screen WHERE name = 'extension-x'").fetch_one(t.pool()).await.unwrap();
+    assert_eq!(n, 1, "no stray screen under the device's model");
+}

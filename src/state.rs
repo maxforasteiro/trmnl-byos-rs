@@ -6,8 +6,8 @@ use sqlx::SqlitePool;
 
 use crate::{config::Config, jobs::Queue};
 
-/// Per (extension, device) state of the manual-refresh render: when the last attempt finished and its error, if any.
-pub type RefreshGates = Arc<std::sync::Mutex<HashMap<(i64, i64), Arc<tokio::sync::Mutex<Option<(Instant, Option<String>)>>>>>>;
+/// Per (extension, model, device) state of the manual-refresh render: when the last attempt finished and its error, if any.
+pub type RefreshGates = Arc<std::sync::Mutex<HashMap<(i64, i64, i64), Arc<tokio::sync::Mutex<Option<(Instant, Option<String>)>>>>>>;
 
 /// Shared handler state. Cheap to clone. Add fields here only via the foundation owner (see docs/ARCHITECTURE.md).
 #[derive(Clone)]
