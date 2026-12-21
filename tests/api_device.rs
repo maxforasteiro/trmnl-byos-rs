@@ -118,6 +118,7 @@ async fn display_syncs_device_and_shapes_response() {
             "temperature_profile",
             "touchbar_mode",
             "action",
+            "special_function",
             "playlist_image_names"
         ]
     );
@@ -187,6 +188,25 @@ async fn display_forward_wraps_and_commands() {
     hit(&[("Special-Function", "screen_backward")]).await;
     assert_ne!(current_screen(&t, id).await, last);
     assert!(Device::find(t.pool(), id).await.unwrap().unwrap().commanded_at.is_some());
+
+    // underscore `special_function` header: `true` runs the configured command, a name runs that command
+    Device::update(t.pool(), id, &attrs(json!({ "command": "screen_first" }))).await.unwrap();
+    let b = hit(&[("special_function", "true")]).await;
+    assert_eq!(b["action"], "screen_first");
+    assert!(b["special_function"].is_null());
+    assert_eq!(current_screen(&t, id).await, first);
+    let b = hit(&[("special_function", "screen_last")]).await;
+    assert_eq!(b["action"], "screen_last");
+    assert_eq!(current_screen(&t, id).await, last);
+
+    // sleep command: special_function=true reports action "sleep"; ordinary refresh advertises it
+    Device::update(t.pool(), id, &attrs(json!({ "command": "sleep" }))).await.unwrap();
+    assert_eq!(hit(&[("special_function", "true")]).await["action"], "sleep");
+    assert_eq!(hit(&[]).await["special_function"], "sleep");
+
+    // screen_wipe resets the stored command; action must still report the configured one
+    Device::update(t.pool(), id, &attrs(json!({ "command": "screen_wipe" }))).await.unwrap();
+    assert_eq!(hit(&[("special_function", "true")]).await["action"], "screen_wipe");
 
     // pause toggles and stays on the screen
     Device::update(t.pool(), id, &attrs(json!({ "command": "pause" }))).await.unwrap();
