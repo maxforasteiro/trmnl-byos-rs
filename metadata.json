@@ -1,0 +1,40 @@
+{
+  "cli_version": "0.14.0",
+  "checkpoint_id": "01MABXYPRCA70XW0FZF4RWJVXV",
+  "strategy": "manual-commit",
+  "branch": "feat/356-355-firmware-catalogue",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/parity-larapaper.md",
+    "migrations/0011_firmware_catalogue.sql",
+    "src/api/device.rs",
+    "src/api/plugins_native.rs",
+    "src/models/device.rs",
+    "src/web/firmware_catalogue.rs",
+    "tests/api_device.rs",
+    "tests/web_firmware_catalogue.rs"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "redaction": {
+    "replacements": 16,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 16,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
