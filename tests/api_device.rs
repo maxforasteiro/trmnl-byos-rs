@@ -8,7 +8,7 @@ use axum::{
 };
 use common::*;
 use serde_json::{Value, json};
-use trmnl_byos::models::{attrs, device::Device, device_log::DeviceLog, extension::Extension, playlist::Playlist, screen::Screen};
+use trmnl_byos::models::{attrs, device::Device, device_log::DeviceLog, extension::Extension, extension_exchange::ExtensionExchange, playlist::Playlist, screen::Screen};
 
 const MAC: &str = "AA:BB:CC:DD:EE:01";
 
@@ -652,4 +652,22 @@ async fn button_wake_in_guest_mode_keeps_the_guest_screen_and_skips_extension_re
     assert_ne!(guest, first);
     assert_eq!(Screen::find(t.pool(), guest).await.unwrap().unwrap().kind, "guest");
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0, "the guest screen is not re-rendered as an extension refresh");
+}
+
+#[tokio::test]
+async fn button_wake_refresh_rate_follows_the_fresh_cache_headers() {
+    let upstream = serve(axum::Router::new().route("/data", axum::routing::get(|| async { ([("content-type", "application/json"), ("cache-control", "max-age=120")], r#"{"a":1}"#) }))).await;
+    let (chrome, _) = fake_chrome(0, false).await;
+    let t = Env::with(true, &[("CHROME_URL", chrome)]).await;
+    let (key, id) = api_key(&t).await;
+    let (first, _) = two_screen_playlist(&t, id).await;
+    let e = Extension::create(t.pool(), &attrs(json!({ "name": "x", "label": "x", "kind": "poll", "template": "<p>hi</p>", "honor_cache_headers": true }))).await.unwrap();
+    ExtensionExchange::create(t.pool(), &attrs(json!({ "extension_id": e.id, "template": format!("{upstream}/data") }))).await.unwrap();
+    // cached state: expires far in the future, so the pre-refresh cap would leave the device rate (900)
+    sqlx::query("UPDATE extension_exchange SET expires = json_array(datetime('now', '+1000 seconds'))").execute(t.pool()).await.unwrap();
+    sqlx::query("UPDATE screen SET extension_id = ?, name = 'extension-x' WHERE id = ?").bind(e.id).bind(first).execute(t.pool()).await.unwrap();
+    Device::update(t.pool(), id, &attrs(json!({ "command": "screen_first" }))).await.unwrap();
+    let r = body_json(call(&t, "/api/display", &[("Access-Token", &key), ("Update-Source", "button")]).await).await;
+    let rate = r["refresh_rate"].as_i64().unwrap();
+    assert!((100..=120).contains(&rate), "refresh_rate {rate} should follow the fresh max-age=120");
 }
