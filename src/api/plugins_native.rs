@@ -176,16 +176,23 @@ pub async fn current_screen(State(state): State<AppState>, headers: HeaderMap) -
         Some((p, f)) => (format!("{base}{p}"), f),
         None => (format!("{base}/assets/setup.bmp"), "setup-logo".to_owned()),
     };
-    let linked: Vec<crate::models::firmware::Firmware> =
-        sqlx::query_as("SELECT f.* FROM firmware f JOIN firmware_model fm ON fm.firmware_id = f.id WHERE fm.model_id = ?").bind(device.model_id).fetch_all(&state.db).await.unwrap_or_default();
+    let linked: Vec<crate::models::firmware::Firmware> = match &device.firmware_target {
+        Some(t) => sqlx::query_as("SELECT * FROM firmware WHERE target = ?").bind(t).fetch_all(&state.db).await,
+        None => {
+            sqlx::query_as("SELECT f.* FROM firmware f JOIN firmware_model fm ON fm.firmware_id = f.id WHERE fm.model_id = ? AND f.target IS NULL").bind(device.model_id).fetch_all(&state.db).await
+        }
+    }
+    .unwrap_or_default();
     let fw = linked.iter().max_by_key(|f| crate::models::firmware::version_key(&f.version));
+    let at = now();
+    let update = fw.is_some_and(|f| device.firmware_needs_update(f, at));
     Json(json!({
         "status": 200,
         "image_url": image_url,
         "filename": filename,
-        "refresh_rate": device.refresh_rate_until_wake(now(), None),
+        "refresh_rate": device.refresh_rate_until_wake(at, None),
         "reset_firmware": device.firmware_reset,
-        "update_firmware": fw.is_some_and(|f| device.firmware_update && device.firmware_version.as_deref() != Some(f.version.as_str())),
+        "update_firmware": update,
         "firmware_url": fw.and_then(|f| f.attachment_id()).map(|id| format!("{base}{}", upload_path(id))),
         "special_function": "sleep",
         "image_url_timeout": device.image_timeout,

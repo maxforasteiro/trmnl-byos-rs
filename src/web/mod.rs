@@ -25,6 +25,7 @@ pub mod designs;
 pub mod devices;
 pub mod extensions;
 pub mod firmware;
+pub mod firmware_catalogue;
 pub mod html;
 pub mod layout;
 pub mod models;
@@ -67,6 +68,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(devices::router())
         .merge(models::router())
         .merge(firmware::router())
+        .merge(firmware_catalogue::router())
         .merge(users::router())
         .merge(designs::router())
         .merge(screens::router())

@@ -48,6 +48,13 @@ pub struct Device {
     pub paused_at: Option<NaiveDateTime>,
     /// TRMNL interface scale (`screen--scale-<v>`): xxsmall..xxlarge.
     pub scale_level: Option<String>,
+    /// Custom firmware catalogue build this device updates to; `None` = official TRMNL firmware.
+    pub firmware_target: Option<String>,
+    /// Firmware row last offered to the device; detects target switches at an unchanged version.
+    pub firmware_served_id: Option<i64>,
+    /// Same-version offers made for `firmware_served_id` (capped at [`OFFER_CAP`]) and when the first one happened.
+    pub firmware_served_count: i64,
+    pub firmware_served_at: Option<NaiveDateTime>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }
@@ -89,6 +96,10 @@ impl Table for Device {
         "setup_at",
         "paused_at",
         "scale_level",
+        "firmware_target",
+        "firmware_served_id",
+        "firmware_served_count",
+        "firmware_served_at",
         "created_at",
         "updated_at",
     ];
@@ -112,6 +123,9 @@ pub fn random_mac() -> String {
     b[0] = (b[0] & 0xFC) | 0x02;
     b.iter().map(|x| format!("{x:02X}")).collect::<Vec<_>>().join(":")
 }
+
+pub const OFFER_CAP: i64 = 3;
+pub const OFFER_WINDOW_HOURS: i64 = 24;
 
 impl Device {
     /// `Devices::Defaulter` attributes; caller adds `model_id` (NOT NULL) and overrides.
@@ -249,6 +263,37 @@ impl Device {
             qb.push(")");
         }
         Ok(qb.build().execute(e).await?.rows_affected())
+    }
+
+    /// A different version always updates. At the same version (a target switch, no signal confirms the install) the offer
+    /// repeats until [`OFFER_CAP`] offers or [`OFFER_WINDOW_HOURS`] since the first one, so a lost response or failed OTA is retried but never loops.
+    pub fn firmware_needs_update(&self, fw: &super::firmware::Firmware, at: NaiveDateTime) -> bool {
+        if !self.firmware_update {
+            return false;
+        }
+        if self.firmware_version.as_deref() != Some(fw.version.as_str()) {
+            return true;
+        }
+        match self.firmware_served_id {
+            Some(id) if id == fw.id => self.firmware_served_count < OFFER_CAP && self.firmware_served_at.is_some_and(|s| at - s < chrono::Duration::hours(OFFER_WINDOW_HOURS)),
+            Some(_) => true,
+            None => self.firmware_target.is_some() || self.firmware_served_count < 0,
+        }
+    }
+
+    /// Record an offer made by `/api/display` (never by `/api/current_screen`). Version-differing offers mark the cap so reaching the version ends it.
+    pub async fn record_firmware_offer(&self, pool: &sqlx::SqlitePool, fw: &super::firmware::Firmware, at: NaiveDateTime) -> sqlx::Result<()> {
+        let same = self.firmware_version.as_deref() == Some(fw.version.as_str());
+        let (count, since) = match (self.firmware_served_id == Some(fw.id), same) {
+            (_, false) => (OFFER_CAP, self.firmware_served_at.filter(|_| self.firmware_served_id == Some(fw.id)).unwrap_or(at)),
+            (true, true) => (self.firmware_served_count + 1, self.firmware_served_at.unwrap_or(at)),
+            (false, true) => (1, at),
+        };
+        if self.firmware_served_id == Some(fw.id) && self.firmware_served_count == count {
+            return Ok(());
+        }
+        sqlx::query("UPDATE device SET firmware_served_id = ?, firmware_served_count = ?, firmware_served_at = ? WHERE id = ?").bind(fw.id).bind(count).bind(since).bind(self.id).execute(pool).await?;
+        Ok(())
     }
 
     /// Find by `api_key`; with no attrs return the device, else update it (bumps `updated_at`). `None` if unknown.

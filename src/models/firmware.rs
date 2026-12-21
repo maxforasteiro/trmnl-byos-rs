@@ -12,6 +12,8 @@ use crate::crud;
 pub struct Firmware {
     pub id: i64,
     pub version: String,
+    /// Custom-catalogue build name; `None` for official TRMNL firmware.
+    pub target: Option<String>,
     pub attachment_data: Json<serde_json::Value>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
@@ -19,7 +21,7 @@ pub struct Firmware {
 
 impl Table for Firmware {
     const TABLE: &'static str = "firmware";
-    const COLUMNS: &'static [&'static str] = &["version", "attachment_data", "created_at", "updated_at"];
+    const COLUMNS: &'static [&'static str] = &["version", "target", "attachment_data", "created_at", "updated_at"];
 }
 crud!(Firmware);
 
@@ -59,7 +61,7 @@ impl Firmware {
     }
 
     pub async fn latest(conn: &mut SqliteConnection) -> sqlx::Result<Option<Self>> {
-        Ok(Self::sorted(conn).await?.into_iter().next())
+        Ok(Self::sorted(conn).await?.into_iter().find(|f| f.target.is_none()))
     }
 
     /// `with_model(name:, version:)`: firmware joined to models, filtered by `model.name` and/or `firmware.version`, version desc.
