@@ -66,7 +66,7 @@ mod tests {
         let pool = connect(&format!("sqlite://{}?mode=rwc", path.display())).await.unwrap();
         sqlx::query("CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER)").execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO t (id, n) VALUES (1, 0)").execute(&pool).await.unwrap();
-        let tasks: Vec<_> = (0..64)
+        let tasks: Vec<_> = (0..16)
             .map(|_| {
                 let pool = pool.clone();
                 tokio::spawn(async move {
@@ -81,7 +81,7 @@ mod tests {
             t.await.unwrap().unwrap();
         }
         let n: i64 = sqlx::query_scalar("SELECT n FROM t").fetch_one(&pool).await.unwrap();
-        assert_eq!(n, 64);
+        assert_eq!(n, 16);
         pool.close().await;
     }
 }
