@@ -80,6 +80,23 @@ async fn playlists_flow() {
     assert_eq!((rt.as_str(), ri, rd.as_str(), tl.as_str()), ("week", 2, "[1,3]", "large"));
     assert!(st.starts_with("2030-01-02"), "{st}");
 
+    // clone gives mashup items their own screen
+    let ms = screen(&b, "mash").await;
+    sqlx::query("INSERT INTO playlist_item (playlist_id, screen_id, position, mashup) VALUES (?, ?, 9, '{\"layout\":\"full\",\"extension_ids\":[1],\"name\":\"m\"}')")
+        .bind(pid)
+        .bind(ms)
+        .execute(&b.state.db)
+        .await
+        .unwrap();
+    b.post(&format!("/playlists/{pid}/clone"), &[("playlist[label]", "Copy3"), ("playlist[name]", "copy3"), ("playlist[mode]", "manual")]).await;
+    let (cs, cn): (i64, String) =
+        sqlx::query_as("SELECT screen_id, (SELECT name FROM screen WHERE id = screen_id) FROM playlist_item WHERE mashup IS NOT NULL AND playlist_id = (SELECT id FROM playlist WHERE name='copy3')")
+            .fetch_one(&b.state.db)
+            .await
+            .unwrap();
+    assert_ne!(cs, ms);
+    assert!(cn.starts_with("mashup-"), "{cn}");
+
     let r = b.delete(&format!("/playlists/{pid}/items/{item}")).await;
     assert_eq!((r.status, r.body.as_str()), (StatusCode::OK, ""));
     let r = b.delete(&format!("/playlists/{pid}")).await;
