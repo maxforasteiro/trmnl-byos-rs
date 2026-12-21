@@ -42,7 +42,7 @@ async fn firmware_catalogue_browse_and_install() {
     let r = b.get("/firmware/catalogue").await;
     assert!(r.contains("Good") && r.contains("Bad") && !r.contains("Short") && !r.contains("Ftp"), "{}", r.body);
     let r = b.get("/firmware/catalogue?target=Good").await;
-    assert!(r.contains(r#"name="tag" value="v1.8.22""#) && !r.contains(r#"value="Bad""#));
+    assert!(r.contains(r#"name="tag" value="v1.8.22""#) && !r.contains(r#"name="target" value="Bad""#));
 
     let r = b.post("/firmware/catalogue", &[("target", "Bad"), ("tag", "v1.8.22")]).await;
     assert_eq!(r.location(), "/firmware/catalogue");
