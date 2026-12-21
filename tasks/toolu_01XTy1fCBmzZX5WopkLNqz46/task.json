@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01XTy1fCBmzZX5WopkLNqz46",
+  "agent_id": "ses_d683e1ba8ffe3WA1MQA2eGy8iQ",
+  "subagent_type": "general",
+  "task_description": "PR7 final rebase",
+  "token_usage": {
+    "input_tokens": 26,
+    "cache_creation_tokens": 127557,
+    "cache_read_tokens": 1356316,
+    "output_tokens": 3382,
+    "api_call_count": 12
+  },
+  "started_at": "2026-12-21T13:15:08.184+01:00",
+  "completed_at": "2026-12-21T14:03:18.779367+01:00"
+}

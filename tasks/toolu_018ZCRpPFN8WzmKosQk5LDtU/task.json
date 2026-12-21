@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_018ZCRpPFN8WzmKosQk5LDtU",
+  "agent_id": "ses_d674cea4bffe8O245Y13dJxhCU",
+  "subagent_type": "qa-correctness",
+  "task_description": "Review PR 15",
+  "token_usage": {
+    "input_tokens": 18,
+    "cache_creation_tokens": 24093,
+    "cache_read_tokens": 47249,
+    "output_tokens": 809,
+    "api_call_count": 6
+  },
+  "started_at": "2026-12-21T14:03:23.058+01:00",
+  "completed_at": "2026-12-21T14:03:48.967029+01:00"
+}
