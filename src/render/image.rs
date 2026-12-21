@@ -308,6 +308,9 @@ mod tests {
         let colors: String = sqlx::query_scalar("SELECT colors FROM palette WHERE name = 'vga-256'").fetch_one(&pool).await.unwrap();
         let codes: Vec<String> = serde_json::from_str(&colors).unwrap();
         assert_eq!(codes.len(), 256);
+        for (i, c) in [(0, "#000000"), (8, "#808080"), (16, "#000000"), (17, "#00005F"), (24, "#005F87"), (231, "#FFFFFF"), (232, "#080808"), (255, "#EEEEEE")] {
+            assert_eq!(codes[i], c, "index {i}");
+        }
         let m = Mold { color_codes: codes, ..mold(8, "dither", 0, "image/png") };
         let out = render_bytes(&gradient(), &m).unwrap();
         assert_eq!(inspect(&out).unwrap(), (8, 4, 8));
