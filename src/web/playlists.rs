@@ -13,7 +13,13 @@ use super::{
     page::*,
 };
 use crate::{
-    models::{Attrs, attrs, device::Device, playlist::Playlist, playlist_item::PlaylistItem, screen::Screen},
+    models::{
+        Attrs, attrs,
+        device::Device,
+        playlist::Playlist,
+        playlist_item::{MAX_REFRESH_SECS, MIN_REFRESH_SECS, PlaylistItem},
+        screen::Screen,
+    },
     state::AppState,
 };
 
@@ -407,6 +413,11 @@ async fn item_form(c: &Ctx, pl: &Playlist, item: Option<&PlaylistItem>) -> sqlx:
     opts.extend(all);
     let selected = item.map(|i| i.screen_id.to_string()).unwrap_or_default();
     let sel = select("playlist_item_screen_id", "playlist_item[screen_id]", &opts, &selected, "");
+    let rate = item.and_then(|i| i.refresh_rate).map(|r| r.to_string()).unwrap_or_default();
+    let sel = format!(
+        r#"{sel}{}<input type="number" id="playlist_item_refresh_rate" name="playlist_item[refresh_rate]" value="{rate}" min="{MIN_REFRESH_SECS}" max="{MAX_REFRESH_SECS}" placeholder="Device refresh rate" class="value">"#,
+        label_for("playlist_item_refresh_rate", "Play duration (seconds)", None)
+    );
     let (action, method, save, cancel) = match item {
         Some(i) => (
             format!("/playlists/{}/items/{}", pl.id, i.id),
@@ -424,6 +435,11 @@ async fn item_form(c: &Ctx, pl: &Playlist, item: Option<&PlaylistItem>) -> sqlx:
     let mashup =
         if item.is_none() { format!(r#"<button type="button" class="bit-button" hx-get="/playlists/{}/mashups/new" hx-target="closest .bit-form">New mashup</button>"#, pl.id) } else { String::new() };
     Ok(format!(r#"<form class="bit-form" action="{action}" method="post">{}{sel}<div class="form-actions">{save}{cancel}{mashup}</div></form>"#, c.form_fields(method)))
+}
+
+/// Blank or non-positive means "use the device refresh rate"; other values are clamped to the allowed range.
+fn item_rate(p: &Params) -> Option<i64> {
+    p.int("playlist_item[refresh_rate]").filter(|r| *r > 0).map(|r| r.clamp(MIN_REFRESH_SECS, MAX_REFRESH_SECS))
 }
 
 async fn item_new(w: Web, Path(pid): Path<String>) -> R {
@@ -457,7 +473,7 @@ async fn item_create(w: Web, Path(pid): Path<String>, p: Params) -> R {
         let body = item_form(&c, &pl, None).await?;
         return Ok(html_response(c, body));
     };
-    let item = PlaylistItem::create_with_position(&c.state.db, pl.id, 1, &attrs(json!({ "screen_id": sid }))).await?;
+    let item = PlaylistItem::create_with_position(&c.state.db, pl.id, 1, &attrs(json!({ "screen_id": sid, "refresh_rate": item_rate(&p) }))).await?;
     Playlist::update_current_item(&c.state.db, pl.id, Some(item.id)).await?;
     let body = item_html(&c, pl.id, &item).await?;
     Ok(html_response(c, body))
@@ -468,7 +484,7 @@ async fn item_update(w: Web, Path((pid, iid)): Path<(String, String)>, p: Params
     let pl = find(&c, &pid).await?;
     let item = find_item(&c, &pl, &iid).await?;
     let item = match p.int("playlist_item[screen_id]") {
-        Some(sid) => PlaylistItem::update(&c.state.db, item.id, &attrs(json!({ "screen_id": sid }))).await?.unwrap_or(item),
+        Some(sid) => PlaylistItem::update(&c.state.db, item.id, &attrs(json!({ "screen_id": sid, "refresh_rate": item_rate(&p) }))).await?.unwrap_or(item),
         None => item,
     };
     let body = item_html(&c, pl.id, &item).await?;

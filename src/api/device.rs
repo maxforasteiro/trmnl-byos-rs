@@ -170,11 +170,11 @@ pub async fn display(State(state): State<AppState>, headers: HeaderMap) -> AppRe
     let device = Device::find(pool, device.id).await?.ok_or_else(invalid_api_key)?;
     let base = base_url(&state, &headers);
 
-    let (filename, path, action) = match outcome {
-        Ok(s) => (s.name_with_timestamp, s.path, if special.as_deref() == Some("true") { Some(configured.clone()) } else { event }),
+    let (filename, path, action, play) = match outcome {
+        Ok(s) => (s.name_with_timestamp, s.path, if special.as_deref() == Some("true") { Some(configured.clone()) } else { event }, s.refresh_rate),
         Err(message) => {
             let s = interrupts::Shown::screen(&interrupts::error_screen(&state, &device, &message).await?);
-            (s.name, s.path, None)
+            (s.name, s.path, None, None)
         }
     };
 
@@ -190,7 +190,7 @@ pub async fn display(State(state): State<AppState>, headers: HeaderMap) -> AppRe
         filename,
         image_url: path.map(|p| format!("{base}{p}")),
         image_url_timeout: device.image_timeout,
-        refresh_rate: device.refresh_rate_until_wake(at),
+        refresh_rate: device.refresh_rate_until_wake(at, play),
         firmware_version: device.firmware_version.clone(),
         firmware_url,
         update_firmware,

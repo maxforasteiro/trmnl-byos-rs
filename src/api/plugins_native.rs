@@ -183,7 +183,7 @@ pub async fn current_screen(State(state): State<AppState>, headers: HeaderMap) -
         "status": 200,
         "image_url": image_url,
         "filename": filename,
-        "refresh_rate": device.refresh_rate_until_wake(now()),
+        "refresh_rate": device.refresh_rate_until_wake(now(), None),
         "reset_firmware": device.firmware_reset,
         "update_firmware": fw.is_some_and(|f| device.firmware_update && device.firmware_version.as_deref() != Some(f.version.as_str())),
         "firmware_url": fw.and_then(|f| f.attachment_id()).map(|id| format!("{base}{}", upload_path(id))),

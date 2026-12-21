@@ -41,6 +41,8 @@ pub struct Extension {
     /// Community catalog entry this extension was installed from, and the content hash installed/updated last.
     pub catalog_id: Option<String>,
     pub catalog_version: Option<String>,
+    /// Cap the refresh rate at the data source's `Cache-Control`/`Expires` lifetime.
+    pub honor_cache_headers: bool,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }
@@ -72,6 +74,7 @@ impl Table for Extension {
         "transform_code",
         "catalog_id",
         "catalog_version",
+        "honor_cache_headers",
         "created_at",
         "updated_at",
     ];

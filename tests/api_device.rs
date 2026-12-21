@@ -8,7 +8,7 @@ use axum::{
 };
 use common::*;
 use serde_json::{Value, json};
-use trmnl_byos::models::{attrs, device::Device, device_log::DeviceLog, playlist::Playlist, screen::Screen};
+use trmnl_byos::models::{attrs, device::Device, device_log::DeviceLog, extension::Extension, playlist::Playlist, screen::Screen};
 
 const MAC: &str = "AA:BB:CC:DD:EE:01";
 
@@ -335,4 +335,77 @@ async fn display_emits_fast_refresh_special_function() {
     sqlx::query("UPDATE device SET command = 'sleep' WHERE id = ?").bind(id).execute(t.pool()).await.unwrap();
     let body = body_json(call(&t, "/api/display", &[("Access-Token", &key)]).await).await;
     assert_eq!(body["special_function"], "sleep");
+}
+
+#[tokio::test]
+async fn display_item_and_cache_header_refresh_overrides() {
+    let t = Env::new(true).await;
+    let (key, id) = api_key(&t).await;
+    let (first, _) = two_screen_playlist(&t, id).await;
+    let hit = || async { body_json(call(&t, "/api/display", &[("Access-Token", &key)]).await).await["refresh_rate"].as_i64().unwrap() };
+    assert_eq!(hit().await, 900);
+
+    sqlx::query("UPDATE playlist_item SET refresh_rate = 300").execute(t.pool()).await.unwrap();
+    assert_eq!(hit().await, 300);
+
+    // Extension data expiring in ~100s caps the rate only when the extension opts in.
+    let ext = Extension::create(t.pool(), &attrs(json!({ "name": "e", "label": "E", "kind": "poll" }))).await.unwrap();
+    sqlx::query("UPDATE screen SET extension_id = ?").bind(ext.id).execute(t.pool()).await.unwrap();
+    let _ = first;
+    sqlx::query("INSERT INTO extension_exchange (extension_id, verb, template, expires) VALUES (?, 'get', 'http://x', json_array(datetime('now', '+100 seconds')))")
+        .bind(ext.id)
+        .execute(t.pool())
+        .await
+        .unwrap();
+    assert_eq!(hit().await, 300);
+    sqlx::query("UPDATE extension SET honor_cache_headers = 1").execute(t.pool()).await.unwrap();
+    let capped = hit().await;
+    assert!((90..=100).contains(&capped), "{capped}");
+
+    // max-age=1 style expiry is floored, never a 1s wake loop.
+    sqlx::query("UPDATE extension_exchange SET expires = json_array(datetime('now', '+2 seconds'))").execute(t.pool()).await.unwrap();
+    assert_eq!(hit().await, 30);
+    sqlx::query("UPDATE playlist_item SET refresh_rate = 1").execute(t.pool()).await.unwrap();
+    sqlx::query("UPDATE extension SET honor_cache_headers = 0").execute(t.pool()).await.unwrap();
+    assert_eq!(hit().await, 30);
+    sqlx::query("UPDATE playlist_item SET refresh_rate = 999999").execute(t.pool()).await.unwrap();
+    assert_eq!(hit().await, 86400);
+    sqlx::query("UPDATE playlist_item SET refresh_rate = 300").execute(t.pool()).await.unwrap();
+    sqlx::query("UPDATE extension SET honor_cache_headers = 1").execute(t.pool()).await.unwrap();
+
+    // An expired exchange must not hide another exchange's future expiry.
+    sqlx::query("UPDATE extension_exchange SET expires = json_array(datetime('now', '-10 seconds'))").execute(t.pool()).await.unwrap();
+    sqlx::query("INSERT INTO extension_exchange (extension_id, verb, template, expires) VALUES (?, 'get', 'http://y', json_array(datetime('now', '+120 seconds')))")
+        .bind(ext.id)
+        .execute(t.pool())
+        .await
+        .unwrap();
+    let capped = hit().await;
+    assert!((110..=120).contains(&capped), "{capped}");
+    // Within one exchange too: an elapsed source must not mask a later valid one.
+    sqlx::query("UPDATE extension_exchange SET expires = json_array(datetime('now', '-10 seconds'), datetime('now', '+80 seconds')) WHERE template = 'http://x'").execute(t.pool()).await.unwrap();
+    sqlx::query("DELETE FROM extension_exchange WHERE template = 'http://y'").execute(t.pool()).await.unwrap();
+    let capped = hit().await;
+    assert!((70..=80).contains(&capped), "{capped}");
+
+    // Expired data is ignored rather than refreshing in a loop.
+    sqlx::query("UPDATE extension_exchange SET expires = json_array(datetime('now', '-10 seconds'))").execute(t.pool()).await.unwrap();
+    assert_eq!(hit().await, 300);
+    sqlx::query("UPDATE playlist_item SET refresh_rate = NULL").execute(t.pool()).await.unwrap();
+    assert_eq!(hit().await, 900);
+
+    // An active guest override wins over item and expiry overrides, and the request still advances normally after it.
+    sqlx::query("UPDATE playlist_item SET refresh_rate = 300").execute(t.pool()).await.unwrap();
+    sqlx::query("UPDATE extension_exchange SET expires = json_array(datetime('now', '+1000 seconds'))").execute(t.pool()).await.unwrap();
+    sqlx::query("UPDATE device SET command = 'guest', screen_duration = 60, commanded_at = datetime('now') WHERE id = ?").bind(id).execute(t.pool()).await.unwrap();
+    let guest = hit().await;
+    assert!((55..=60).contains(&guest), "{guest}");
+    sqlx::query("UPDATE device SET command = 'screen_forward' WHERE id = ?").bind(id).execute(t.pool()).await.unwrap();
+    assert_eq!(hit().await, 300);
+    sqlx::query("UPDATE playlist_item SET refresh_rate = NULL").execute(t.pool()).await.unwrap();
+
+    // A device rate outside the override range is never altered, even with a far-future expiry present.
+    Device::update(t.pool(), id, &attrs(json!({ "refresh_rate": 20 }))).await.unwrap();
+    sqlx::query("UPDATE extension_exchange SET expires = json_array(datetime('now', '+1000 seconds'))").execute(t.pool()).await.unwrap();
+    assert_eq!(hit().await, 20);
 }

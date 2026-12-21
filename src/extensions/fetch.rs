@@ -111,7 +111,38 @@ fn encode_body(body: &Value, content_type: Option<&str>) -> Option<(Vec<u8>, Opt
     }
 }
 
-pub async fn fetch(client: &reqwest::Client, req: &Request) -> Result<Value, FetchError> {
+/// Upper bound on a header-derived lifetime (keeps date arithmetic in range).
+const MAX_TTL_SECS: i64 = 30 * 86_400;
+
+/// Seconds the response may still be cached. `no-cache`/`no-store` win over `max-age`; `max-age` (minus `Age`)
+/// wins over `Expires`. Always within `0..=MAX_TTL_SECS`.
+pub fn cache_ttl(headers: &reqwest::header::HeaderMap, now: chrono::DateTime<chrono::Utc>) -> Option<i64> {
+    let get = |k| headers.get(k).and_then(|v| v.to_str().ok());
+    let ttl = 'ttl: {
+        let cc = headers.get_all("cache-control").iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(",");
+        if !cc.is_empty() {
+            let cc = cc.to_ascii_lowercase();
+            if cc.contains("no-cache") || cc.contains("no-store") {
+                break 'ttl 0;
+            }
+            if let Some(max_age) = cc.split(',').find_map(|d| d.trim().strip_prefix("max-age=")?.trim_matches('"').parse::<i64>().ok()) {
+                let age = get("age").and_then(|a| a.trim().parse::<i64>().ok()).unwrap_or(0).max(0);
+                break 'ttl max_age.saturating_sub(age);
+            }
+        }
+        let at = chrono::DateTime::parse_from_rfc2822(get("expires")?).ok();
+        at.map_or(0, |t| (t.with_timezone(&chrono::Utc) - now).num_seconds())
+    };
+    Some(ttl.clamp(0, MAX_TTL_SECS))
+}
+
+/// Absolute expiry computed when the headers arrive; `None` when absent, non-cacheable or already past.
+pub fn expiry(headers: &reqwest::header::HeaderMap, now: chrono::DateTime<chrono::Utc>) -> Option<chrono::NaiveDateTime> {
+    let ttl = cache_ttl(headers, now).filter(|t| *t > 0)?;
+    now.naive_utc().checked_add_signed(chrono::Duration::try_seconds(ttl)?)
+}
+
+pub async fn fetch(client: &reqwest::Client, req: &Request) -> Result<(Value, Option<chrono::NaiveDateTime>), FetchError> {
     let method = Method::from_str(&req.verb.to_uppercase()).map_err(|_| FetchError::bare(&req.uri, "Unable to make request"))?;
     let mut rb = client.request(method, &req.uri);
     for (k, v) in &req.headers {
@@ -126,6 +157,7 @@ pub async fn fetch(client: &reqwest::Client, req: &Request) -> Result<Value, Fet
     }
     let res = rb.send().await.map_err(|e| transport_error(&req.uri, &e))?;
     let status = res.status();
+    let expires = expiry(res.headers(), chrono::Utc::now());
     let mime = res.headers().get("content-type").and_then(|v| v.to_str().ok()).map(|v| v.split(';').next().unwrap_or("").trim().to_owned()).unwrap_or_default();
     let body = res.bytes().await.map_err(|e| transport_error(&req.uri, &e))?;
     if !status.is_success() {
@@ -133,7 +165,7 @@ pub async fn fetch(client: &reqwest::Client, req: &Request) -> Result<Value, Fet
     }
     let accept = req.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("accept")).and_then(|(_, v)| v.as_str()).map(str::to_owned);
     let kind = accept.unwrap_or_else(|| mime.clone());
-    parse(&kind, &body).map_err(|msg| FetchError { uri: req.uri.clone(), code: Some(status.as_u16()), kind: Some(kind), body: msg })
+    parse(&kind, &body).map(|v| (v, expires)).map_err(|msg| FetchError { uri: req.uri.clone(), code: Some(status.as_u16()), kind: Some(kind), body: msg })
 }
 
 #[cfg(test)]
@@ -148,6 +180,51 @@ mod tests {
         assert_eq!(encode_body(&json!({"a": "x y", "b": 2}), Some("application/x-www-form-urlencoded")).unwrap().0, b"a=x+y&b=2");
         assert_eq!(encode_body(&json!({"a": 1}), None).unwrap().0, br#"{"a":1}"#);
         assert!(encode_body(&json!({}), None).is_none() && encode_body(&json!(""), None).is_none());
+    }
+
+    #[test]
+    fn ttl_from_headers() {
+        use reqwest::header::{HeaderMap, HeaderValue};
+        let now = chrono::DateTime::parse_from_rfc2822("Mon, 21 Dec 2026 09:56:00 GMT").unwrap().to_utc();
+        let ttl = |pairs: &[(&'static str, &'static str)]| {
+            let mut h = HeaderMap::new();
+            for (k, v) in pairs {
+                h.append(*k, HeaderValue::from_static(v));
+            }
+            cache_ttl(&h, now)
+        };
+        assert_eq!(ttl(&[("expires", "Mon, 21 Dec 2026 10:00:00 GMT")]), Some(240));
+        assert_eq!(ttl(&[("cache-control", "public, max-age=60"), ("expires", "Mon, 21 Dec 2026 10:00:00 GMT")]), Some(60));
+        assert_eq!(ttl(&[("cache-control", "no-store")]), Some(0));
+        assert_eq!(ttl(&[("expires", "0")]), Some(0));
+        assert_eq!(ttl(&[]), None);
+        assert_eq!(ttl(&[("cache-control", "max-age=9223372036854775807")]), Some(MAX_TTL_SECS));
+        assert_eq!(ttl(&[("expires", "Fri, 31 Dec 9999 23:59:59 GMT")]), Some(MAX_TTL_SECS));
+        assert_eq!(ttl(&[("cache-control", "max-age=60"), ("age", "45")]), Some(15));
+        assert_eq!(ttl(&[("cache-control", "max-age=60"), ("age", "90")]), Some(0));
+        assert_eq!(ttl(&[("cache-control", "max-age=60"), ("age", "-5")]), Some(60));
+        assert_eq!(ttl(&[("cache-control", "no-cache, max-age=60")]), Some(0));
+        assert_eq!(ttl(&[("cache-control", "max-age=60, no-store"), ("expires", "Mon, 21 Dec 2026 10:00:00 GMT")]), Some(0));
+        assert_eq!(ttl(&[("cache-control", "max-age=-5")]), Some(0));
+        assert_eq!(ttl(&[("cache-control", "max-age=60"), ("cache-control", "no-store")]), Some(0));
+        assert_eq!(ttl(&[("cache-control", "no-cache"), ("cache-control", "max-age=60")]), Some(0));
+        assert_eq!(ttl(&[("cache-control", "public"), ("cache-control", "max-age=60")]), Some(60));
+    }
+
+    #[test]
+    fn expiry_is_absolute_and_ignores_unusable() {
+        use reqwest::header::{HeaderMap, HeaderValue};
+        let t0 = chrono::DateTime::parse_from_rfc2822("Mon, 21 Dec 2026 09:56:00 GMT").unwrap().to_utc();
+        let h = |cc: &'static str| {
+            let mut h = HeaderMap::new();
+            h.insert("cache-control", HeaderValue::from_static(cc));
+            h
+        };
+        assert_eq!(expiry(&h("max-age=60"), t0), Some(t0.naive_utc() + chrono::Duration::seconds(60)));
+        assert_eq!(expiry(&h("no-store"), t0), None);
+        assert_eq!(expiry(&h("max-age=0"), t0), None);
+        assert_eq!(expiry(&HeaderMap::new(), t0), None);
+        assert!(expiry(&h("max-age=9223372036854775807"), t0).is_some());
     }
 
     #[test]

@@ -37,6 +37,19 @@ async fn playlists_flow() {
     assert!(b.get(&format!("/playlists/{pid}/items/{item}/edit")).await.contains("hx-put"));
     let r = b.put(&format!("/playlists/{pid}/items/{item}"), &[("playlist_item[screen_id]", &s2.to_string())]).await;
     assert!(r.contains("item"));
+    assert!(b.get(&format!("/playlists/{pid}/items/{item}/edit")).await.contains("playlist_item[refresh_rate]"));
+    async fn rate(pool: &sqlx::SqlitePool, item: i64) -> Option<i64> {
+        sqlx::query_scalar("SELECT refresh_rate FROM playlist_item WHERE id = ?").bind(item).fetch_one(pool).await.unwrap()
+    }
+    assert_eq!(rate(&b.state.db, item).await, None);
+    b.put(&format!("/playlists/{pid}/items/{item}"), &[("playlist_item[screen_id]", &s2.to_string()), ("playlist_item[refresh_rate]", "300")]).await;
+    assert_eq!(rate(&b.state.db, item).await, Some(300));
+    for (input, stored) in [("1", Some(30)), ("999999", Some(86400)), ("0", None), ("-5", None)] {
+        b.put(&format!("/playlists/{pid}/items/{item}"), &[("playlist_item[screen_id]", &s2.to_string()), ("playlist_item[refresh_rate]", input)]).await;
+        assert_eq!(rate(&b.state.db, item).await, stored, "{input}");
+    }
+    b.put(&format!("/playlists/{pid}/items/{item}"), &[("playlist_item[screen_id]", &s2.to_string()), ("playlist_item[refresh_rate]", "")]).await;
+    assert_eq!(rate(&b.state.db, item).await, None);
 
     assert!(b.get(&format!("/playlists/{pid}")).await.contains("Current Screen"));
     assert!(b.get(&format!("/playlists/{pid}/edit")).await.contains(&format!("hx-get=\"/playlists/{pid}/items\"")));
@@ -68,6 +81,13 @@ async fn playlists_flow() {
     assert_eq!(r.location(), "/playlists");
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM playlist_item WHERE playlist_id = (SELECT id FROM playlist WHERE name='copy')").fetch_one(&b.state.db).await.unwrap();
     assert_eq!(n, 2);
+
+    // clone keeps the per-item play duration
+    sqlx::query("UPDATE playlist_item SET refresh_rate = 120 WHERE playlist_id = ?").bind(pid).execute(&b.state.db).await.unwrap();
+    b.post(&format!("/playlists/{pid}/clone"), &[("playlist[label]", "Rate"), ("playlist[name]", "rate_copy"), ("playlist[mode]", "manual")]).await;
+    let rates: Vec<Option<i64>> =
+        sqlx::query_scalar("SELECT refresh_rate FROM playlist_item WHERE playlist_id = (SELECT id FROM playlist WHERE name = 'rate_copy')").fetch_all(&b.state.db).await.unwrap();
+    assert!(!rates.is_empty() && rates.iter().all(|r| *r == Some(120)), "{rates:?}");
 
     // clone keeps item schedule
     sqlx::query("UPDATE playlist_item SET repeat_type='week', repeat_interval=2, repeat_days='[1,3]', start_at='2030-01-02 03:04:05', text_scale_level='large' WHERE id = ?")
