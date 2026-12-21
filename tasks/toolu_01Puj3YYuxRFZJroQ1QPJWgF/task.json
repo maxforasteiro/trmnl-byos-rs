@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Puj3YYuxRFZJroQ1QPJWgF",
+  "agent_id": "ses_d6830af24ffeU6y3UyMpui61NC",
+  "subagent_type": "general",
+  "task_description": "Review: security and operations",
+  "token_usage": {
+    "input_tokens": 45,
+    "cache_creation_tokens": 72244,
+    "cache_read_tokens": 570164,
+    "output_tokens": 3680,
+    "api_call_count": 15
+  },
+  "started_at": "2026-12-21T09:54:35.994+01:00",
+  "completed_at": "2026-12-21T09:56:26.562226+01:00"
+}
