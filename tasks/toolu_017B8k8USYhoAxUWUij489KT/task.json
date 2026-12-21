@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_017B8k8USYhoAxUWUij489KT",
+  "agent_id": "ses_d683e46b2ffexRtlDGWn192y5m",
+  "subagent_type": "general",
+  "task_description": "#314 rotated viewport",
+  "token_usage": {
+    "input_tokens": 16,
+    "cache_creation_tokens": 5488,
+    "cache_read_tokens": 374443,
+    "output_tokens": 2029,
+    "api_call_count": 7
+  },
+  "started_at": "2026-12-21T10:07:15.619+01:00",
+  "completed_at": "2026-12-21T10:10:48.059879+01:00"
+}
