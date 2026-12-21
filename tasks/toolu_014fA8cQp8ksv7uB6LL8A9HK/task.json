@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_014fA8cQp8ksv7uB6LL8A9HK",
+  "agent_id": "ses_d68420e00ffeUO0vNZEICAu75W",
+  "subagent_type": "qa-correctness",
+  "task_description": "Review #358 clone fix",
+  "token_usage": {
+    "input_tokens": 18,
+    "cache_creation_tokens": 30325,
+    "cache_read_tokens": 74335,
+    "output_tokens": 1101,
+    "api_call_count": 6
+  },
+  "started_at": "2026-12-21T09:35:37.599+01:00",
+  "completed_at": "2026-12-21T09:36:15.367286+01:00"
+}
