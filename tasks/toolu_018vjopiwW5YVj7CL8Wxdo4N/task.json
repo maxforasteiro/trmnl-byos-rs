@@ -1,0 +1,8 @@
+{
+  "tool_use_id": "toolu_018vjopiwW5YVj7CL8Wxdo4N",
+  "agent_id": "ses_d6831384cffeeV0fzhR2cGlTSS",
+  "subagent_type": "qa-correctness",
+  "task_description": "Review #283",
+  "started_at": "2026-12-21T09:54:00.882+01:00",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}
