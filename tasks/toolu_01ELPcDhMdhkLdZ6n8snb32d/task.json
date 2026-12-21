@@ -1,0 +1,8 @@
+{
+  "tool_use_id": "toolu_01ELPcDhMdhkLdZ6n8snb32d",
+  "agent_id": "ses_d683e25acffeF9zLX1tQDUVPhN",
+  "subagent_type": "general",
+  "task_description": "#283 firmware contract fix",
+  "started_at": "2026-12-21T09:55:38.903+01:00",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}
