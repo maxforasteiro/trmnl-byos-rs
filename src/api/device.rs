@@ -127,8 +127,6 @@ struct Display {
     firmware_version: Option<String>,
     firmware_url: Option<String>,
     update_firmware: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    special_function: Option<String>,
     reset_firmware: bool,
     maximum_compatibility: bool,
     temperature_profile: String,
@@ -196,14 +194,17 @@ pub async fn display(State(state): State<AppState>, headers: HeaderMap) -> AppRe
         firmware_version: device.firmware_version.clone(),
         firmware_url,
         update_firmware,
-        special_function: device.fast_refresh.then(|| "fast_refresh".to_owned()),
         reset_firmware: device.firmware_reset,
         maximum_compatibility: device.display_compatibility,
         temperature_profile: device.display_profile.clone(),
         touchbar_mode: device.touch_bar.clone(),
         action,
         // Advertise the configured double-click function (firmware-recognized names only).
-        special_function: ["identify", "sleep", "restart_playlist", "rewind", "send_to_me", "guest_mode"].contains(&configured.as_str()).then_some(configured),
+        // A configured double-click function wins; fast_refresh is only a hint for custom firmware.
+        special_function: ["identify", "sleep", "restart_playlist", "rewind", "send_to_me", "guest_mode"]
+            .contains(&configured.as_str())
+            .then_some(configured)
+            .or_else(|| device.fast_refresh.then(|| "fast_refresh".to_owned())),
         playlist_image_names: None,
     })
     .into_response())
