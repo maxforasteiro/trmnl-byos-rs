@@ -313,6 +313,16 @@ async fn display_target_switch_at_same_version() {
     assert!(b["firmware_url"].as_str().unwrap().ends_with("/uploads/b.bin"));
     assert_eq!(display().await["update_firmware"], true);
 
+    // exhausting B, then switching A -> B again re-offers (target change resets the window)
+    for _ in 0..2 {
+        display().await;
+    }
+    assert_eq!(display().await["update_firmware"], false);
+    for tg in ["A", "B"] {
+        sqlx::query("UPDATE device SET firmware_target = ? WHERE id = ?").bind(tg).bind(id).execute(t.pool()).await.unwrap();
+        assert_eq!(display().await["update_firmware"], true, "after switching to {tg}");
+    }
+
     // the 24h window also ends the retries
     sqlx::query("UPDATE device SET firmware_served_at = datetime('now', '-2 days')").execute(t.pool()).await.unwrap();
     assert_eq!(display().await["update_firmware"], false);
