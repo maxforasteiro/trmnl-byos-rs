@@ -1,0 +1,51 @@
+{
+  "cli_version": "0.14.0",
+  "checkpoint_id": "01MABXKEW36J455MPYAB8WYR1X",
+  "strategy": "manual-commit",
+  "branch": "fix/281-manual-refresh",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "docs/parity-larapaper.md",
+    "src/api/interrupts.rs",
+    "src/config.rs",
+    "tests/api_device.rs",
+    "tests/api_support/mod.rs"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 8,
+    "cache_creation_tokens": 2987,
+    "cache_read_tokens": 253395,
+    "output_tokens": 850,
+    "api_call_count": 2,
+    "subagent_tokens": {
+      "input_tokens": 8,
+      "cache_creation_tokens": 5487,
+      "cache_read_tokens": 173858,
+      "output_tokens": 2129,
+      "api_call_count": 3
+    }
+  },
+  "redaction": {
+    "replacements": 12,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 12,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

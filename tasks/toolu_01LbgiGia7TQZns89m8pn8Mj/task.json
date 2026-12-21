@@ -1,0 +1,8 @@
+{
+  "tool_use_id": "toolu_01LbgiGia7TQZns89m8pn8Mj",
+  "agent_id": "ses_d683e1ba8ffe3WA1MQA2eGy8iQ",
+  "subagent_type": "general",
+  "task_description": "#281 dedupe render jobs",
+  "started_at": "2026-12-21T09:55:00.064+01:00",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}
