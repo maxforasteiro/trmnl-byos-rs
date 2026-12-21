@@ -99,3 +99,97 @@ async fn gallery_sort_and_preview() {
     let r = b.get("/extensions/gallery/8").await;
     assert_eq!(r.location(), "/extensions/gallery");
 }
+
+fn plugin_zip(settings: &str, full: &str) -> Vec<u8> {
+    use std::io::Write;
+    let mut buf = std::io::Cursor::new(vec![]);
+    let mut z = zip::ZipWriter::new(&mut buf);
+    let o = zip::write::SimpleFileOptions::default();
+    for (n, b) in [("p/settings.yml", settings), ("p/full.liquid", full)] {
+        z.start_file(n, o).unwrap();
+        z.write_all(b.as_bytes()).unwrap();
+    }
+    z.finish().unwrap();
+    buf.into_inner()
+}
+
+const F1: &str = "name: Upd\nstrategy: static\ncustom_fields:\n  - keyname: a\n    default: x\n";
+const F2: &str = "name: Upd\nstrategy: static\ncustom_fields:\n  - keyname: a\n    default: x\n  - keyname: b\n    default: y\n";
+const F3: &str = "name: Upd\nstrategy: static\ncustom_fields:\n  - keyname: a\n    default: x\n  - keyname: c\n    default: z\n";
+
+fn ver(settings: &str, full: &str) -> String {
+    trmnl_byos::extensions::catalog::version(&[("settings.yml".to_owned(), settings.as_bytes().to_vec()), ("full.liquid".to_owned(), full.as_bytes().to_vec())])
+}
+
+#[tokio::test]
+async fn catalog_update() {
+    use std::sync::{Arc, Mutex};
+    let zip = Arc::new(Mutex::new((plugin_zip(F1, "v1"), 0u64)));
+    let z = zip.clone();
+    let base = serve(Router::new().route(
+        "/z.zip",
+        get(move || {
+            let z = z.clone();
+            async move {
+                let (bytes, delay) = z.lock().unwrap().clone();
+                tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+                bytes
+            }
+        }),
+    ))
+    .await;
+    let yaml = format!("upd:\n  name: Upd\n  byos: {{byos_rs: {{compatibility: true}}}}\n  trmnlp: {{zip_url: '{base}/z.zip'}}\n");
+    let cat = serve(Router::new().route("/c.yaml", get(move || async move { yaml.clone() }))).await;
+    let mut b = Browser::logged_in_with(|c| c.catalog_url = format!("{cat}/c.yaml")).await;
+    b.post("/extensions/catalog", &[("id", "upd")]).await;
+    let db = b.state.db.clone();
+    let id: i64 = sqlx::query_scalar("SELECT id FROM extension WHERE catalog_id = 'upd'").fetch_one(&db).await.unwrap();
+    assert!(b.get("/extensions/catalog").await.contains(&format!("/extensions/{id}/catalog_update")));
+    sqlx::query(r#"UPDATE extension SET data = '{"values":{"a":"mine"}}' WHERE id = ?"#).bind(id).execute(&db).await.unwrap();
+    let url = format!("/extensions/{id}/catalog_update");
+    let tpl = || sqlx::query_scalar::<_, String>("SELECT template FROM extension WHERE id = ?").bind(id).fetch_one(&db);
+
+    b.post(&url, &[]).await;
+    assert!(b.get("/extensions/catalog").await.contains("already up to date"));
+
+    // field change: warn with a real form bound to the shown versions
+    zip.lock().unwrap().0 = plugin_zip(F2, "v2");
+    let (v1, v2) = (ver(F1, "v1"), ver(F2, "v2"));
+    let page = b.post(&url, &[]).await;
+    assert!(page.contains("Settings fields changed") && page.contains("Added: b"));
+    assert!(page.contains(r#"<form action="/extensions/"#) && page.contains(&format!(r#"value="{v2}""#)) && !page.contains("&lt;form"));
+    assert_eq!(tpl().await.unwrap(), "v1");
+
+    // upstream changed again between warn and confirm: the old confirmation is void
+    zip.lock().unwrap().0 = plugin_zip(F3, "v3");
+    let page = b.post(&url, &[("confirm", &v2), ("from", &v1)]).await;
+    assert!(page.contains("Added: c") && page.contains("Update anyway"));
+    assert_eq!(tpl().await.unwrap(), "v1");
+    assert!(b.post(&url, &[("confirm", "1")]).await.contains("Update anyway"));
+
+    zip.lock().unwrap().0 = plugin_zip(F2, "v2");
+    b.post(&url, &[("confirm", &v2), ("from", &v1)]).await;
+    assert!(b.get("/extensions/catalog").await.contains("Extension updated!"));
+    assert_eq!(tpl().await.unwrap(), "v2");
+    let data: String = sqlx::query_scalar("SELECT data FROM extension WHERE id = ?").bind(id).fetch_one(&db).await.unwrap();
+    assert!(data.contains(r#""a":"mine""#) && data.contains(r#""b":"y""#));
+    let snap: String = sqlx::query_scalar("SELECT snapshot FROM extension_backup WHERE extension_id = ?").bind(id).fetch_one(&db).await.unwrap();
+    assert!(snap.contains(r#""template":"v1""#));
+
+    // edit saved while the download is in flight is kept and backed up
+    *zip.lock().unwrap() = (plugin_zip(F2, "v4"), 400);
+    let edit = {
+        let db = db.clone();
+        async move {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            sqlx::query(r#"UPDATE extension SET data = '{"values":{"a":"edited","b":"y"}}' WHERE id = ?"#).bind(id).execute(&db).await.unwrap();
+        }
+    };
+    let (r, _) = tokio::join!(b.post(&url, &[]), edit);
+    assert_eq!(r.location(), "/extensions/catalog");
+    assert_eq!(tpl().await.unwrap(), "v4");
+    let data: String = sqlx::query_scalar("SELECT data FROM extension WHERE id = ?").bind(id).fetch_one(&db).await.unwrap();
+    assert!(data.contains(r#""a":"edited""#));
+    let snap: String = sqlx::query_scalar("SELECT snapshot FROM extension_backup WHERE extension_id = ? ORDER BY id DESC LIMIT 1").bind(id).fetch_one(&db).await.unwrap();
+    assert!(snap.contains("edited") && snap.contains(r#""template":"v2""#));
+}

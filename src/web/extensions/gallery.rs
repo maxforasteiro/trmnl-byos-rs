@@ -141,8 +141,12 @@ pub async fn index(w: Web, p: Params) -> R {
 }
 
 /// Create the extension (+ exchanges) from plugin files and schedule it. Shared with the community catalog.
-pub(super) async fn install_files(c: &Ctx, files: &[(String, Vec<u8>)]) -> Result<i64, String> {
-    let (a, exchanges) = catalog::transform(files)?;
+pub(super) async fn install_files(c: &Ctx, files: &[(String, Vec<u8>)], source: Option<&str>) -> Result<i64, String> {
+    let (mut a, exchanges) = catalog::transform(files)?;
+    if let Some(id) = source {
+        a.insert("catalog_id".into(), id.into());
+        a.insert("catalog_version".into(), catalog::version(files).into());
+    }
     let result: sqlx::Result<Extension> = async {
         let mut tx = c.state.db.begin_with("BEGIN IMMEDIATE").await?;
         let ext = Extension::create(&mut *tx, &a).await?;
@@ -165,7 +169,7 @@ pub(super) async fn install_files(c: &Ctx, files: &[(String, Vec<u8>)]) -> Resul
 
 async fn import_recipe(c: &Ctx, id: i64) -> Result<i64, String> {
     let url = format!("{}/api/plugin_settings/{id}/archive", c.state.config.trmnl_api_uri.trim_end_matches('/'));
-    install_files(c, &catalog::download(&url, None).await?).await
+    install_files(c, &catalog::download(&url, None).await?, None).await
 }
 
 pub async fn import(w: Web, p: Params) -> R {
