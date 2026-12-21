@@ -39,6 +39,10 @@ pub struct Config {
     pub trmnl_api_uri: String,
     /// Community recipe catalog YAML. `CATALOG_URL`.
     pub catalog_url: String,
+    /// Optional custom firmware catalogue JSON. `TRMNL_FIRMWARE_CATALOGUE_URL`.
+    pub firmware_catalogue_url: Option<String>,
+    /// Tests only: accept http catalogue/binary URLs.
+    pub firmware_catalogue_allow_http: bool,
     pub session_inactivity_limit: i64,
     pub session_lifetime_limit: i64,
     pub session_expiration_enabled: bool,
@@ -130,6 +134,8 @@ impl Config {
             rack_attack_allowed_subnets: list("RACK_ATTACK_ALLOWED_SUBNETS"),
             trmnl_api_uri: s("TRMNL_API_URI").unwrap_or_else(|| "https://trmnl.com".into()),
             catalog_url: s("CATALOG_URL").unwrap_or_else(|| "https://raw.githubusercontent.com/bnussbau/trmnl-recipe-catalog/refs/heads/main/catalog.yaml".into()),
+            firmware_catalogue_url: s("TRMNL_FIRMWARE_CATALOGUE_URL"),
+            firmware_catalogue_allow_http: false,
             sensors_path: s("SENSORS_PATH").map(PathBuf::from).unwrap_or_else(|| public_root.join("sensors.json")),
             session_inactivity_limit: int("SESSION_INACTIVITY_LIMIT", 1800)?,
             session_lifetime_limit: int("SESSION_LIFETIME_LIMIT", 86400)?,

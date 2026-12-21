@@ -180,7 +180,12 @@ pub async fn display(State(state): State<AppState>, headers: HeaderMap) -> AppRe
 
     let (mut firmware_url, mut update_firmware) = (None, false);
     let mut conn = pool.acquire().await?;
-    let linked: Vec<Firmware> = sqlx::query_as("SELECT f.* FROM firmware f JOIN firmware_model fm ON fm.firmware_id = f.id WHERE fm.model_id = ?").bind(device.model_id).fetch_all(&mut *conn).await?;
+    let linked: Vec<Firmware> = match &device.firmware_target {
+        Some(t) => sqlx::query_as("SELECT * FROM firmware WHERE target = ?").bind(t).fetch_all(&mut *conn).await?,
+        None => {
+            sqlx::query_as("SELECT f.* FROM firmware f JOIN firmware_model fm ON fm.firmware_id = f.id WHERE fm.model_id = ? AND f.target IS NULL").bind(device.model_id).fetch_all(&mut *conn).await?
+        }
+    };
     if let Some(fw) = linked.iter().max_by_key(|f| version_key(&f.version)) {
         firmware_url = fw.attachment_id().map(|id| format!("{base}{}", super::upload_path(id)));
         update_firmware = device.firmware_update && device.firmware_version.as_deref() != Some(fw.version.as_str());

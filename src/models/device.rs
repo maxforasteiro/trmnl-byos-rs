@@ -48,6 +48,8 @@ pub struct Device {
     pub paused_at: Option<NaiveDateTime>,
     /// TRMNL interface scale (`screen--scale-<v>`): xxsmall..xxlarge.
     pub scale_level: Option<String>,
+    /// Custom firmware catalogue build this device updates to; `None` = official TRMNL firmware.
+    pub firmware_target: Option<String>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }
@@ -89,6 +91,7 @@ impl Table for Device {
         "setup_at",
         "paused_at",
         "scale_level",
+        "firmware_target",
         "created_at",
         "updated_at",
     ];

@@ -259,6 +259,22 @@ async fn display_reports_firmware_update() {
     assert!(body["firmware_url"].as_str().unwrap().ends_with("/uploads/abc.bin"));
 }
 
+#[tokio::test]
+async fn display_uses_firmware_target() {
+    let t = Env::new(true).await;
+    let (key, id) = api_key(&t).await;
+    let d = Device::find(t.pool(), id).await.unwrap().unwrap();
+    sqlx::query("INSERT INTO firmware (version, attachment_data) VALUES ('2.0.0', '{\"id\":\"off.bin\",\"storage\":\"store\",\"metadata\":{}}')").execute(t.pool()).await.unwrap();
+    sqlx::query("INSERT INTO firmware_model (firmware_id, model_id) SELECT id, ? FROM firmware").bind(d.model_id).execute(t.pool()).await.unwrap();
+    sqlx::query("INSERT INTO firmware (version, target, attachment_data) VALUES ('1.8.22', 'X', '{\"id\":\"cus.bin\",\"storage\":\"store\",\"metadata\":{}}')").execute(t.pool()).await.unwrap();
+    let body = body_json(call(&t, "/api/display", &[("Access-Token", &key)]).await).await;
+    assert!(body["firmware_url"].as_str().unwrap().ends_with("/uploads/off.bin"));
+    sqlx::query("UPDATE device SET firmware_target = 'X'").execute(t.pool()).await.unwrap();
+    let body = body_json(call(&t, "/api/display", &[("Access-Token", &key)]).await).await;
+    assert!(body["firmware_url"].as_str().unwrap().ends_with("/uploads/cus.bin"));
+    assert_eq!(body["update_firmware"], true);
+}
+
 fn log_item(n: i64) -> Value {
     json!({
         "battery_voltage": 3.9, "created_at": 1_742_022_124, "firmware_version": "1.2.3", "free_heap_size": 1, "id": n, "level": "info",

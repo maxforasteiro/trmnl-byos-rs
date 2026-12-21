@@ -176,8 +176,13 @@ pub async fn current_screen(State(state): State<AppState>, headers: HeaderMap) -
         Some((p, f)) => (format!("{base}{p}"), f),
         None => (format!("{base}/assets/setup.bmp"), "setup-logo".to_owned()),
     };
-    let linked: Vec<crate::models::firmware::Firmware> =
-        sqlx::query_as("SELECT f.* FROM firmware f JOIN firmware_model fm ON fm.firmware_id = f.id WHERE fm.model_id = ?").bind(device.model_id).fetch_all(&state.db).await.unwrap_or_default();
+    let linked: Vec<crate::models::firmware::Firmware> = match &device.firmware_target {
+        Some(t) => sqlx::query_as("SELECT * FROM firmware WHERE target = ?").bind(t).fetch_all(&state.db).await,
+        None => {
+            sqlx::query_as("SELECT f.* FROM firmware f JOIN firmware_model fm ON fm.firmware_id = f.id WHERE fm.model_id = ? AND f.target IS NULL").bind(device.model_id).fetch_all(&state.db).await
+        }
+    }
+    .unwrap_or_default();
     let fw = linked.iter().max_by_key(|f| crate::models::firmware::version_key(&f.version));
     Json(json!({
         "status": 200,

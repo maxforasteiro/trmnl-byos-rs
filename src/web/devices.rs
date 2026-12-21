@@ -231,6 +231,7 @@ fn record_fields(d: &Device) -> Fields {
         ("screen_duration", d.screen_duration.to_string()),
         ("touch_bar", d.touch_bar.clone()),
         ("scale_level", d.scale_level.clone().unwrap_or_default()),
+        ("firmware_target", d.firmware_target.clone().unwrap_or_default()),
         ("sleep_start_at", t(d.sleep_start_at)),
         ("sleep_stop_at", t(d.sleep_stop_at)),
     ] {
@@ -301,6 +302,7 @@ async fn form_body(c: &Ctx, d: Option<&Device>, f: &Fields, errors: &Errors) -> 
         field(errors, "command", "device_command", "Command", Some("command"), &select("device_command", "device[command]", &command_opts, val(f, "command", "screen_forward"), "")),
         input_row(errors, f, "device", "screen_duration", "Screen Duration", "number", "", r#"min="0""#),
         sel("touch_bar", "Touch Bar", &[("Tap", "tap"), ("Swipe", "swipe")]),
+        field(errors, "firmware_target", "device_firmware_target", "Firmware Target", None, &text_input("device_firmware_target", "device[firmware_target]", val(f, "firmware_target", ""), "")),
         field(errors, "scale_level", "device_scale_level", "Scale Level", None, &select("device_scale_level", "device[scale_level]", &scale_opts, val(f, "scale_level", ""), "")),
         input_row(errors, f, "device", "sleep_start_at", "Sleep Start", "time", "", ""),
         input_row(errors, f, "device", "sleep_stop_at", "Sleep Stop", "time", "", ""),
@@ -410,6 +412,10 @@ pub(crate) fn validate(f: &Fields) -> Result<Attrs, Errors> {
         if let Some(v) = require(&mut e, f, k) {
             a.insert(k.into(), v.into());
         }
+    }
+    if let Some(v) = f.get("firmware_target") {
+        let v = v.trim();
+        a.insert("firmware_target".into(), if v.is_empty() { serde_json::Value::Null } else { v.into() });
     }
     if let Some(v) = f.get("scale_level") {
         let v = v.trim();
