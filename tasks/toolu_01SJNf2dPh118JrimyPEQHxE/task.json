@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01SJNf2dPh118JrimyPEQHxE",
+  "agent_id": "ses_d6848478effeJq7BaBFCxNFfsK",
+  "subagent_type": "explore",
+  "task_description": "Audit larapaper features",
+  "token_usage": {
+    "input_tokens": 22,
+    "cache_creation_tokens": 72769,
+    "cache_read_tokens": 452589,
+    "output_tokens": 6072,
+    "api_call_count": 10
+  },
+  "started_at": "2026-12-21T09:28:49.648+01:00",
+  "completed_at": "2026-12-21T09:32:32.316251+01:00"
+}

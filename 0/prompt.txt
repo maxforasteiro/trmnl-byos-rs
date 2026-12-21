@@ -1,0 +1,1 @@
+check all issues that are feature requests in usetrmnl/larapaper and implement them. use the skill ship-task for each issue

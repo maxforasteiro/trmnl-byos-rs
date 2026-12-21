@@ -1,0 +1,62 @@
+{
+  "cli_version": "0.14.0",
+  "checkpoint_id": "01MABVVQQK8MCMC9HE5M9NN884",
+  "session_id": "ses_d68497916ffeKYLDLzePMh1Yab",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-21T08:35:33.82708Z",
+  "branch": "feat/358-duplicate-playlist",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "src/web/playlists.rs",
+    "tests/web_playlists.rs"
+  ],
+  "agent": "OpenCode",
+  "model": "claude-sonnet-5.5",
+  "turn_id": "f808c960e861",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 48,
+    "cache_creation_tokens": 55837,
+    "cache_read_tokens": 699143,
+    "output_tokens": 6994,
+    "api_call_count": 22,
+    "subagent_tokens": {
+      "input_tokens": 22,
+      "cache_creation_tokens": 72769,
+      "cache_read_tokens": 452589,
+      "output_tokens": 6072,
+      "api_call_count": 10
+    }
+  },
+  "session_token_usage": {
+    "input_tokens": 48,
+    "cache_creation_tokens": 55837,
+    "cache_read_tokens": 699143,
+    "output_tokens": 6994,
+    "api_call_count": 22,
+    "subagent_tokens": {
+      "input_tokens": 22,
+      "cache_creation_tokens": 72769,
+      "cache_read_tokens": 452589,
+      "output_tokens": 6072,
+      "api_call_count": 10
+    }
+  },
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 1
+  }
+}

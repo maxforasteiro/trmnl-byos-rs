@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.14.0",
+  "checkpoint_id": "01MABVVQQK8MCMC9HE5M9NN884",
+  "strategy": "manual-commit",
+  "branch": "feat/358-duplicate-playlist",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "src/web/playlists.rs",
+    "tests/web_playlists.rs"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 48,
+    "cache_creation_tokens": 55837,
+    "cache_read_tokens": 699143,
+    "output_tokens": 6994,
+    "api_call_count": 22,
+    "subagent_tokens": {
+      "input_tokens": 22,
+      "cache_creation_tokens": 72769,
+      "cache_read_tokens": 452589,
+      "output_tokens": 6072,
+      "api_call_count": 10
+    }
+  },
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
