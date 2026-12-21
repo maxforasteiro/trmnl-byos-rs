@@ -145,6 +145,14 @@ async fn devices_crud() {
     let d = body_json(t.json("PATCH", &format!("/api/devices/{id}"), Some(&auth), json!({ "device": { "command": "screen_forward" } })).await).await;
     assert!(d["data"]["paused_at"].is_null());
 
+    // guest override: PATCH starts the timed window (issue #132)
+    assert!(body_json(t.json("PATCH", &format!("/api/devices/{id}"), Some(&auth), json!({ "device": { "label": "Den3" } })).await).await["data"]["commanded_at"].is_null());
+    let res = t.json("PATCH", &format!("/api/devices/{id}"), Some(&auth), json!({ "device": { "command": "guest", "screen_duration": 600 } })).await;
+    assert_status(&res, StatusCode::OK);
+    assert!(body_json(res).await["data"]["commanded_at"].is_string());
+    let dev = trmnl_byos::models::device::Device::find(t.pool(), id).await.unwrap().unwrap();
+    assert!(dev.guested(trmnl_byos::models::now()));
+
     let res = t.json("DELETE", &format!("/api/devices/{id}"), Some(&auth), json!({})).await;
     assert_status(&res, StatusCode::OK);
     assert_eq!(body_json(res).await["data"]["id"], id);
