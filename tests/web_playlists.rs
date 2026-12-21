@@ -79,6 +79,12 @@ async fn playlists_flow() {
     let (rt, ri, rd, st, tl): (String, i64, String, String, String) = sqlx::query_as("SELECT repeat_type, repeat_interval, repeat_days, start_at, text_scale_level FROM playlist_item WHERE playlist_id = (SELECT id FROM playlist WHERE name='copy2') AND text_scale_level IS NOT NULL").fetch_one(&b.state.db).await.unwrap();
     assert_eq!((rt.as_str(), ri, rd.as_str(), tl.as_str()), ("week", 2, "[1,3]", "large"));
     assert!(st.starts_with("2030-01-02"), "{st}");
+    sqlx::query("UPDATE playlist_item SET stop_at='2030-02-03 04:05:06', hidden_at='2030-03-04 05:06:07' WHERE id = ?").bind(item).execute(&b.state.db).await.unwrap();
+    b.post(&format!("/playlists/{pid}/clone"), &[("playlist[label]", "Copy4"), ("playlist[name]", "copy4"), ("playlist[mode]", "manual")]).await;
+    let q = "SELECT CAST(start_at AS TEXT), CAST(stop_at AS TEXT), CAST(hidden_at AS TEXT) FROM playlist_item WHERE ";
+    let orig: (String, String, String) = sqlx::query_as(&format!("{q}id = ?")).bind(item).fetch_one(&b.state.db).await.unwrap();
+    let copy: (String, String, String) = sqlx::query_as(&format!("{q}stop_at IS NOT NULL AND playlist_id = (SELECT id FROM playlist WHERE name='copy4')")).fetch_one(&b.state.db).await.unwrap();
+    assert_eq!(orig, copy);
 
     // clone gives mashup items their own screen
     let ms = screen(&b, "mash").await;

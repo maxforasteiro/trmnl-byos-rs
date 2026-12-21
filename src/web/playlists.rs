@@ -333,6 +333,11 @@ async fn clone(w: Web, Path(id_s): Path<String>, p: Params) -> R {
             for k in ["id", "playlist_id", "position", "created_at", "updated_at"] {
                 a.remove(k);
             }
+            for k in ["start_at", "stop_at", "hidden_at"] {
+                if let Some(serde_json::Value::String(v)) = a.get_mut(k) {
+                    *v = v.replacen('T', " ", 1);
+                }
+            }
             if item.mashup.is_some() {
                 let sid = dup_screen(&c.state, &mut tx, &mut written, item.screen_id, copy.id, item.id).await?;
                 a.insert("screen_id".into(), sid.into());
