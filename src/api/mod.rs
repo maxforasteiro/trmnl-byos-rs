@@ -79,11 +79,43 @@ pub(crate) fn upload_path(id: &str) -> String {
     format!("/uploads/{id}")
 }
 
-/// `API_URI`, else derived from the request's `Host` header.
+/// `API_URI`, else derived from the request's `Host` header. The header is client-controlled, so it must be a
+/// syntactically plain `host[:port]`; when `ALLOWED_URIS` is set it must also name one of them (that URI is used,
+/// first one as fallback).
 pub(crate) fn base_url(state: &AppState, headers: &HeaderMap) -> String {
     if let Some(u) = &state.config.api_uri {
         return u.trim_end_matches('/').to_owned();
     }
-    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("localhost");
-    format!("http://{host}")
+    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).filter(|h| !h.is_empty() && h.len() <= 255 && h.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b)));
+    let allowed = &state.config.allowed_uris;
+    if !allowed.is_empty() {
+        let authority = |u: &str| u.split_once("://").map_or(u, |(_, r)| r).split('/').next().unwrap_or_default().to_ascii_lowercase();
+        let pick = host.and_then(|h| allowed.iter().find(|u| authority(u) == h.to_ascii_lowercase())).unwrap_or(&allowed[0]);
+        return pick.trim_end_matches('/').to_owned();
+    }
+    format!("http://{}", host.unwrap_or("localhost"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn base_url_rejects_untrusted_hosts() {
+        let pool = crate::db::memory().await.unwrap();
+        let mut config = crate::config::Config::for_test();
+        let url = |state: &AppState, host: &str| {
+            let mut h = HeaderMap::new();
+            h.insert(header::HOST, host.parse().unwrap());
+            base_url(state, &h)
+        };
+        let state = AppState::new(pool.clone(), config.clone());
+        assert_eq!(url(&state, "192.168.1.5:2300"), "http://192.168.1.5:2300");
+        assert_eq!(url(&state, "evil.com/x?"), "http://localhost");
+        assert_eq!(url(&state, "a@evil.com"), "http://localhost");
+        config.allowed_uris = vec!["https://byos.example.com/".into(), "http://10.0.0.2:2300".into()];
+        let state = AppState::new(pool, config);
+        assert_eq!(url(&state, "10.0.0.2:2300"), "http://10.0.0.2:2300");
+        assert_eq!(url(&state, "evil.com"), "https://byos.example.com");
+    }
 }

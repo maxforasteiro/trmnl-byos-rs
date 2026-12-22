@@ -138,14 +138,16 @@ pub async fn middleware(State(g): State<Guard>, mut req: Request, next: Next) ->
     let ip = client_ip(req.headers(), peer);
     req.extensions_mut().insert(g.clone());
     req.extensions_mut().insert(ClientIp(ip));
+    // `/api/setup` hands out device API keys by MAC: throttle it even for safelisted (LAN/proxy) clients.
+    let setup_throttled = req.uri().path() == "/api/setup" && g.throttled(&format!("setup:{ip}"), 10, 180);
     if g.safelisted(ip) {
-        return next.run(req).await;
+        return if setup_throttled { plain(StatusCode::SERVICE_UNAVAILABLE, "Server Error") } else { next.run(req).await };
     }
     let ua = req.headers().get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
     if ua.trim().is_empty() {
         return plain(StatusCode::FORBIDDEN, "Forbidden\n");
     }
-    if g.throttled(&format!("ip:{ip}"), 300, 300) || (req.uri().path() == "/api/setup" && g.throttled(&format!("setup:{ip}"), 10, 180)) {
+    if g.throttled(&format!("ip:{ip}"), 300, 300) || setup_throttled {
         return plain(StatusCode::SERVICE_UNAVAILABLE, "Server Error");
     }
     next.run(req).await

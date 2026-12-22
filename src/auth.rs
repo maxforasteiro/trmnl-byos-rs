@@ -102,6 +102,11 @@ pub fn ct_eq(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
+/// Length-dependent but content-independent comparison for secrets (setup code).
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 pub fn random_token(bytes: usize) -> String {
     let mut b = vec![0u8; bytes];
     rand::rng().fill_bytes(&mut b);
@@ -150,7 +155,7 @@ pub async fn end_session(state: &AppState, jar: SignedCookieJar) -> Result<Signe
 /// `user_id`, keeping only the session in `jar` (if any).
 pub async fn revoke_other_sessions(state: &AppState, jar: &SignedCookieJar, user_id: i64) -> Result<()> {
     let keep = jar.get(SESSION_COOKIE).and_then(|c| parse_cookie(c.value())).filter(|(uid, _)| *uid == user_id).map(|(_, sid)| sid).unwrap_or_default();
-    let mut tx = state.db.begin().await?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("DELETE FROM user_active_session_key WHERE user_id = ? AND session_id <> ?").bind(user_id).bind(&keep).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM user_jwt_refresh_key WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
     RememberKey::delete(&mut *tx, user_id).await?;

@@ -136,10 +136,16 @@ async fn logout(o: Open) -> R {
     Ok(c.redirect_notice("/", "You have been logged out."))
 }
 
-fn register_page(c: Ctx, status: StatusCode, name: &str, login: &str, err: &Errors) -> axum::response::Response {
+/// True while no account exists: the next registration becomes the verified admin and needs the setup code.
+async fn bootstrapping(c: &Ctx) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM \"user\")").fetch_one(&c.state.db).await
+}
+
+fn register_page(c: Ctx, status: StatusCode, name: &str, login: &str, err: &Errors, setup: bool) -> axum::response::Response {
     let first = |k: &str| err.get(k).and_then(|v| v.first()).map(String::as_str);
+    let code = if setup { field("Setup code (see server log)", "setup_code", "setup_code", "password", "", "off", first("setup_code"), "") } else { String::new() };
     let body = format!(
-        r#"<form method="post" class="rodauth" role="form" id="create-account-form"><h1 class="label">Register</h1>{}{}{}{}<input type="submit" class="btn btn-primary" value="Create"></form>"#,
+        r#"<form method="post" class="rodauth" role="form" id="create-account-form"><h1 class="label">Register</h1>{}{}{}{}{code}<input type="submit" class="btn btn-primary" value="Create"></form>"#,
         c.csrf_field(),
         field("Name", "name", "name", "text", name, "name", first("name"), ""),
         field("Email", "login", "login", "email", login, "email", first("login"), r#" maxlength="255""#),
@@ -152,7 +158,8 @@ async fn register_form(o: Open) -> R {
     if o.user.is_some() {
         return Ok(o.0.redirect("/"));
     }
-    Ok(register_page(o.0, StatusCode::OK, "", "", &Errors::new()))
+    let setup = bootstrapping(&o.0).await?;
+    Ok(register_page(o.0, StatusCode::OK, "", "", &Errors::new(), setup))
 }
 
 fn password_errors(errors: &mut Errors, key: &str, password: &str) {
@@ -183,17 +190,27 @@ async fn register(o: Open, p: Params) -> R {
         }
     }
     password_errors(&mut errors, "password", &password);
+    let setup = bootstrapping(&c).await?;
+    let code_ok = setup && auth::constant_time_eq(p.get("setup_code").unwrap_or("").trim().as_bytes(), c.state.config.setup_code.as_bytes());
+    if setup && !code_ok {
+        add_error(&mut errors, "setup_code", "invalid setup code");
+    }
     if !errors.is_empty() {
         c.flash_now_alert("There was an error creating your account");
-        return Ok(register_page(c, StatusCode::UNPROCESSABLE_ENTITY, &name, &login, &errors));
+        return Ok(register_page(c, StatusCode::UNPROCESSABLE_ENTITY, &name, &login, &errors, setup));
     }
     let hash = auth::hash_password(&password)?;
-    let user = match User::register(&c.state.db, &attrs(json!({ "email": login, "name": name })), &hash).await {
+    // Without a verified setup code never fall into `User::register`'s "first user => Verified" rule (race-safe).
+    let mut a = attrs(json!({ "email": login, "name": name }));
+    if !code_ok {
+        a.insert("status_id".into(), user_status::UNVERIFIED.into());
+    }
+    let user = match User::register(&c.state.db, &a, &hash).await {
         Ok(u) => u,
         Err(_) => {
             add_error(&mut errors, "login", "already an account with this login");
             c.flash_now_alert("There was an error creating your account");
-            return Ok(register_page(c, StatusCode::UNPROCESSABLE_ENTITY, &name, &login, &errors));
+            return Ok(register_page(c, StatusCode::UNPROCESSABLE_ENTITY, &name, &login, &errors, setup));
         }
     };
     user_auth::AuthenticationAuditLog::log(&c.state.db, user.id, "create_account", None).await?;

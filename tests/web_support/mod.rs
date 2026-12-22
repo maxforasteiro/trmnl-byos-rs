@@ -91,6 +91,11 @@ impl Browser {
         b
     }
 
+    /// A second, cookie-less browser on the same app (e.g. another device of the same user).
+    pub fn sibling(&self) -> Self {
+        Self { router: self.router.clone(), state: self.state.clone(), cookies: HashMap::new(), csrf: String::new() }
+    }
+
     pub fn drop_cookie(&mut self, name: &str) {
         self.cookies.remove(name);
     }

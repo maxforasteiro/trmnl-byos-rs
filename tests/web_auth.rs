@@ -68,7 +68,12 @@ async fn register_first_user_is_verified_then_unverified() {
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(r.contains("invalid login, not a valid email address"));
     assert!(r.contains("minimum 6 characters"));
-    let r = b.post("/register", &[("name", "Max"), ("login", "max@example.com"), ("password", PASSWORD)]).await;
+    assert!(r.contains("invalid setup code"));
+    let r = b.post("/register", &[("name", "Max"), ("login", "max@example.com"), ("password", PASSWORD), ("setup_code", "wrong")]).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.contains("invalid setup code"));
+    let code = b.state.config.setup_code.clone();
+    let r = b.post("/register", &[("name", "Max"), ("login", "max@example.com"), ("password", PASSWORD), ("setup_code", &code)]).await;
     assert_eq!(r.location(), "/");
     assert!(b.get("/").await.contains("Your account has been created"));
     let r = b.get("/logout").await;
@@ -79,11 +84,23 @@ async fn register_first_user_is_verified_then_unverified() {
 
     let mut b2 = Browser::new(false).await;
     b2.create_user("first@example.com", PASSWORD, 2).await;
-    b2.get("/register").await;
+    assert!(!b2.get("/register").await.contains("setup_code"));
     let r = b2.post("/register", &[("name", "Two"), ("login", "two@example.com"), ("password", PASSWORD)]).await;
     assert_eq!(r.location(), "/login");
     let r = b2.post("/register", &[("name", "Two"), ("login", "two@example.com"), ("password", PASSWORD)]).await;
     assert!(r.contains("already an account with this login"));
+}
+
+#[tokio::test]
+async fn password_change_revokes_other_sessions() {
+    let mut b = Browser::logged_in().await;
+    let mut other = b.sibling();
+    other.login("admin@example.com", PASSWORD).await;
+    assert_eq!(other.get("/").await.status, StatusCode::OK);
+    let r = b.post("/me/password", &[("password", PASSWORD), ("new-password", "another fine password")]).await;
+    assert_eq!(r.location(), "/");
+    assert_eq!(b.get("/").await.status, StatusCode::OK);
+    assert_eq!(other.get("/").await.location(), "/login");
 }
 
 #[tokio::test]

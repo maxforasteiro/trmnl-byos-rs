@@ -17,6 +17,10 @@ On boot: migrate (`migrations/`), seed the embedded trmnl.com palettes/models sn
 ## Configuration (env)
 
 Infra: `DATABASE_URL` (default `sqlite://terminus.db?mode=rwc`), `PORT` (2300) or `BIND`, `PUBLIC_ROOT` (`public`), `CHROME_URL`.
+Security: `SETUP_CODE` (required to register the first/admin account; random per boot and logged while no account
+exists), `SECURE_COOKIES` (force the cookie `Secure` flag; default on when `API_URI` is https), `CHROME_NO_SANDBOX`
+(run the local Chromium without its sandbox, needed in most containers; implied when running as root). Set `API_URI`
+(or `ALLOWED_URIS`) in production: otherwise device-facing URLs are derived from the request `Host` header.
 Terminus settings (same names/defaults as Ruby, see `docs/spec/data.md` §4): `ALLOWED_URIS`, `API_ACCESS_TOKEN_PERIOD`,
 `APP_SECRET` (>= 64 chars; random per boot if unset, so sessions/JWTs die on restart), `API_URI`, `FERRUM_DEFAULT_TIMEOUT`,
 `FERRUM_PROCESS_TIMEOUT`, `FONTS_ROOT`, `GIT_LATEST_SHA`, `GIT_TAG`, `FIRMWARE_SYNCHRONIZER`, `FONT_SYNCHRONIZER`,

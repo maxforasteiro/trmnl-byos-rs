@@ -392,27 +392,30 @@ async fn guard_blocks_blank_user_agent_and_throttles_setup() {
     assert_eq!(body_string(res).await, "Forbidden\n");
     // The setup throttle is a wall-clock fixed window (180s): retry on a fresh IP if the burst straddled a boundary.
     let window = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 180;
-    for attempt in 1..=5u8 {
-        let ip = format!("8.8.4.{attempt}");
-        let hdrs = |extra: &'static [(&'static str, &'static str)]| {
-            let mut v = vec![("X-Forwarded-For", ip.as_str()), ("User-Agent", "ESP32"), ("ID", MAC)];
-            v.extend_from_slice(extra);
-            v
-        };
-        assert_status(&call(&t, "/up", &[("X-Forwarded-For", &ip), ("User-Agent", "ESP32")]).await, StatusCode::OK);
-        let start = window();
-        let mut codes = vec![];
-        for _ in 0..10 {
-            codes.push(call(&t, "/api/setup", &hdrs(&[("Model", "og")])).await.status());
+    // Safelisted (private) clients are throttled on /api/setup as well.
+    for prefix in ["8.8.4", "192.168.7"] {
+        for attempt in 1..=5u8 {
+            let ip = format!("{prefix}.{attempt}");
+            let hdrs = |extra: &'static [(&'static str, &'static str)]| {
+                let mut v = vec![("X-Forwarded-For", ip.as_str()), ("User-Agent", "ESP32"), ("ID", MAC)];
+                v.extend_from_slice(extra);
+                v
+            };
+            assert_status(&call(&t, "/up", &[("X-Forwarded-For", &ip), ("User-Agent", "ESP32")]).await, StatusCode::OK);
+            let start = window();
+            let mut codes = vec![];
+            for _ in 0..10 {
+                codes.push(call(&t, "/api/setup", &hdrs(&[("Model", "og")])).await.status());
+            }
+            let res = call(&t, "/api/setup", &hdrs(&[])).await;
+            if window() != start {
+                continue;
+            }
+            assert!(codes.iter().all(|c| *c == StatusCode::OK), "{codes:?}");
+            assert_status(&res, StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(body_string(res).await, "Server Error");
+            break;
         }
-        let res = call(&t, "/api/setup", &hdrs(&[])).await;
-        if window() != start {
-            continue;
-        }
-        assert!(codes.iter().all(|c| *c == StatusCode::OK), "{codes:?}");
-        assert_status(&res, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(body_string(res).await, "Server Error");
-        break;
     }
     // Another IP is unaffected.
     assert_status(&call(&t, "/up", &[("X-Forwarded-For", "1.1.1.1"), ("User-Agent", "x")]).await, StatusCode::OK);

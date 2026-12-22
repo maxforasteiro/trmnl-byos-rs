@@ -86,12 +86,7 @@ fn builder(scripts: bool) -> Builder<'static> {
         }
     }
     static ATTRS: std::sync::OnceLock<Vec<(&'static str, String)>> = std::sync::OnceLock::new();
-    let attrs: HashMap<&str, HashSet<&str>> = ATTRS
-        .get_or_init(tag_attrs)
-        .iter()
-        .filter(|(t, _)| tags.contains(t))
-        .map(|(t, a)| (*t, a.split_whitespace().collect()))
-        .collect();
+    let attrs: HashMap<&str, HashSet<&str>> = ATTRS.get_or_init(tag_attrs).iter().filter(|(t, _)| tags.contains(t)).map(|(t, a)| (*t, a.split_whitespace().collect())).collect();
     let mut b = Builder::default();
     b.tags(tags)
         .tag_attributes(attrs)

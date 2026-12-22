@@ -44,6 +44,12 @@ async fn main() -> Result<()> {
         println!("seeded {} built-in recipes", trmnl_byos::extensions::recipes::seed(&pool).await?.len());
         return Ok(());
     }
+    if config.api_uri.is_none() {
+        tracing::warn!("API_URI is not set: device-facing URLs are derived from the request Host header. Set API_URI (or ALLOWED_URIS) in production.");
+    }
+    if sqlx::query_scalar::<_, bool>("SELECT NOT EXISTS (SELECT 1 FROM \"user\")").fetch_one(&pool).await? {
+        tracing::warn!("no account exists yet: register the first (admin) account at /register with setup code {}", config.setup_code);
+    }
     let state = AppState::new(pool, config);
     let _workers = jobs::start(state.clone()).await?;
 

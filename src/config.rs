@@ -18,6 +18,9 @@ pub struct Config {
     pub chrome_no_sandbox: bool,
     /// Force the `Secure` cookie flag on/off; default: on when `API_URI` is https. `SECURE_COOKIES`.
     pub secure_cookies: Option<bool>,
+    /// Code required to register the first (admin) account. `SETUP_CODE`; default: random per process, logged at startup
+    /// while no user exists.
+    pub setup_code: String,
     // --- Ruby settings (19) ---
     pub allowed_uris: Vec<String>,
     pub api_access_token_period: i64,
@@ -123,6 +126,11 @@ impl Config {
             bind: s("BIND").unwrap_or_else(|| format!("0.0.0.0:{}", s("PORT").unwrap_or_else(|| "2300".into()))),
             chrome_url: s("CHROME_URL"),
             chrome_no_sandbox: boolean("CHROME_NO_SANDBOX", false)?,
+            setup_code: s("SETUP_CODE").unwrap_or_else(|| {
+                let mut b = [0u8; 8];
+                rand::rng().fill_bytes(&mut b);
+                hex::encode(b)
+            }),
             secure_cookies: if s("SECURE_COOKIES").is_some() { Some(boolean("SECURE_COOKIES", false)?) } else { None },
             allowed_uris: list("ALLOWED_URIS"),
             api_access_token_period: period,

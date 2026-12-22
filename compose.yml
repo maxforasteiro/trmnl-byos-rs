@@ -7,6 +7,10 @@ services:
     environment:
       APP_SECRET: ${APP_SECRET:?set APP_SECRET (>= 64 chars recommended)}
       API_URI: ${API_URI:-http://localhost:2300}
+      # Chromium's own sandbox needs user namespaces, which Docker's default seccomp profile blocks; the container is the
+      # isolation boundary instead. Set to "false" if your runtime allows it (e.g. a seccomp profile permitting unshare).
+      CHROME_NO_SANDBOX: ${CHROME_NO_SANDBOX:-true}
+      # SETUP_CODE: ...  # code to register the first account (default: random, printed in the logs)
     volumes:
       - data:/app/data
       - uploads:/app/public/uploads
