@@ -14,6 +14,10 @@ pub struct Config {
     /// Root of served/stored files (`uploads/`, `fonts/`, ...). Ruby: `public/`.
     pub public_root: PathBuf,
     pub chrome_url: Option<String>,
+    /// Pass `--no-sandbox` to the local Chromium (needed when running as root or without user namespaces). `CHROME_NO_SANDBOX`.
+    pub chrome_no_sandbox: bool,
+    /// Force the `Secure` cookie flag on/off; default: on when `API_URI` is https. `SECURE_COOKIES`.
+    pub secure_cookies: Option<bool>,
     // --- Ruby settings (19) ---
     pub allowed_uris: Vec<String>,
     pub api_access_token_period: i64,
@@ -118,6 +122,8 @@ impl Config {
             database_url: s("DATABASE_URL").unwrap_or_else(|| "sqlite://terminus.db?mode=rwc".into()),
             bind: s("BIND").unwrap_or_else(|| format!("0.0.0.0:{}", s("PORT").unwrap_or_else(|| "2300".into()))),
             chrome_url: s("CHROME_URL"),
+            chrome_no_sandbox: boolean("CHROME_NO_SANDBOX", false)?,
+            secure_cookies: if s("SECURE_COOKIES").is_some() { Some(boolean("SECURE_COOKIES", false)?) } else { None },
             allowed_uris: list("ALLOWED_URIS"),
             api_access_token_period: period,
             app_secret,

@@ -53,11 +53,45 @@ fn safe_style(v: &str) -> bool {
 }
 
 pub fn sanitize(html: &str) -> String {
+    builder(true).clean(html).to_string()
+}
+
+/// Strip active markup (`<script>`, `<style>`, `<link>`, handlers, ...) from untrusted *data* (webhook merge variables,
+/// polled API responses) before it is interpolated into a template, so data can never inject script into the
+/// renderer. Only strings containing `<` are touched; formatting tags allowed by [`sanitize`] survive.
+pub fn sanitize_data(v: &mut serde_json::Value) {
+    use serde_json::Value;
+    static DATA: std::sync::LazyLock<Builder<'static>> = std::sync::LazyLock::new(|| builder(false));
+    match v {
+        Value::String(s) if s.contains('<') => *s = DATA.clean(s).to_string(),
+        Value::Array(a) => a.iter_mut().for_each(sanitize_data),
+        Value::Object(m) => {
+            if m.keys().any(|k| k.contains('<')) {
+                *m = std::mem::take(m).into_iter().map(|(k, v)| (if k.contains('<') { DATA.clean(&k).to_string() } else { k }, v)).collect();
+            }
+            m.values_mut().for_each(sanitize_data);
+        }
+        _ => {}
+    }
+}
+
+/// `scripts`: keep `<script>/<style>/<link>` (template markup) or drop them with their content (untrusted data).
+fn builder(scripts: bool) -> Builder<'static> {
     let split = |s: &'static str| s.split_whitespace().collect::<HashSet<_>>();
     let mut tags = split(RELAXED_TAGS);
     tags.extend(split(EXTRA_TAGS));
+    if !scripts {
+        for t in ["script", "style", "link"] {
+            tags.remove(t);
+        }
+    }
     static ATTRS: std::sync::OnceLock<Vec<(&'static str, String)>> = std::sync::OnceLock::new();
-    let attrs: HashMap<&str, HashSet<&str>> = ATTRS.get_or_init(tag_attrs).iter().map(|(t, a)| (*t, a.split_whitespace().collect())).collect();
+    let attrs: HashMap<&str, HashSet<&str>> = ATTRS
+        .get_or_init(tag_attrs)
+        .iter()
+        .filter(|(t, _)| tags.contains(t))
+        .map(|(t, a)| (*t, a.split_whitespace().collect()))
+        .collect();
     let mut b = Builder::default();
     b.tags(tags)
         .tag_attributes(attrs)
@@ -65,9 +99,11 @@ pub fn sanitize(html: &str) -> String {
         .add_generic_attribute_prefixes(["data-"])
         .url_schemes(split("http https mailto"))
         .link_rel(None)
-        .clean_content_tags(HashSet::new())
         .attribute_filter(|_, attr, value| if attr == "style" && !safe_style(value) { None } else { Some(value.into()) });
-    b.clean(html).to_string()
+    if scripts {
+        b.clean_content_tags(HashSet::new());
+    }
+    b
 }
 
 #[cfg(test)]
@@ -83,6 +119,16 @@ mod tests {
         assert!(!out.contains("onclick") && !out.contains("iframe") && !out.contains("javascript:"));
         assert!(out.contains("<svg") && out.contains("<path d=\"M0\"") && out.contains("<link") && out.contains("<script src"));
         assert!(out.to_lowercase().contains("viewbox"));
+    }
+
+    #[test]
+    fn data_loses_active_markup_only() {
+        let mut v = serde_json::json!({"t": "<b>Hi</b><script>alert(1)</script><script src=\"https://e/x.js\"></script><img src=x onerror=y()><style>*{}</style>", "n": [1, "a & b", "<i>x</i>"], "<script>k</script>": "\"q\""});
+        sanitize_data(&mut v);
+        let t = v["t"].as_str().unwrap();
+        assert!(t.contains("<b>Hi</b>") && !t.contains("script") && !t.contains("alert") && !t.contains("onerror") && !t.contains("style"));
+        assert_eq!(v["n"], serde_json::json!([1, "a & b", "<i>x</i>"]));
+        assert!(v.as_object().unwrap().keys().all(|k| !k.contains("script")));
     }
 
     #[test]

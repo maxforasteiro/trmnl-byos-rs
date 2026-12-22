@@ -61,11 +61,14 @@ async fn designs_flow() {
     let r = b.delete(&format!("/designs/{id}")).await;
     assert!(r.status == StatusCode::OK && r.contains("bit-page") && !r.contains("Dash 2"));
 
-    // SSE preview (unauthenticated)
+    // SSE preview (requires a session)
     use axum::{body::Body, http::Request};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
-    let res = b.router.clone().oneshot(Request::get(format!("/preview/{sid}")).body(Body::empty()).unwrap()).await.unwrap();
+    let anon = b.router.clone().oneshot(Request::get(format!("/preview/{sid}")).body(Body::empty()).unwrap()).await.unwrap();
+    assert_ne!(anon.headers().get("content-type").map(|v| v.as_bytes()), Some(&b"text/event-stream"[..]));
+    let cookie = b.cookie_header();
+    let res = b.router.clone().oneshot(Request::get(format!("/preview/{sid}")).header("cookie", cookie).body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(res.headers().get("content-type").unwrap(), "text/event-stream");
     assert_eq!(res.headers().get("x-accel-buffering").unwrap(), "no");
     let mut body = res.into_body();

@@ -268,6 +268,12 @@ impl Ctx {
         }
     }
 
+    /// Revoke every other session/remember key/refresh token of `user_id`, then re-remember this browser.
+    pub async fn revoke_other_sessions(&mut self, user_id: i64) -> anyhow::Result<()> {
+        auth::revoke_other_sessions(&self.state, &self.jar, user_id).await?;
+        self.remember_login(user_id).await
+    }
+
     pub async fn end_session(&mut self) -> anyhow::Result<()> {
         self.add_cookie(auth::forget_cookie());
         self.jar = auth::end_session(&self.state, self.jar.clone()).await?;

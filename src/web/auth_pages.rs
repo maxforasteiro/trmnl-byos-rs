@@ -237,7 +237,10 @@ async fn change_login(w: Web, p: Params) -> R {
         None
     };
     match problem {
-        None => Ok(c.redirect_notice("/", "Your login has been changed")),
+        None => {
+            c.revoke_other_sessions(user.id).await?;
+            Ok(c.redirect_notice("/", "Your login has been changed"))
+        }
         Some((le, pe)) => {
             c.flash_now_alert("There was an error changing your login");
             Ok(me_form(c, "Login Update", "change-login-form", &login_fields(&login, le, pe), "Save"))
@@ -268,6 +271,7 @@ async fn change_password(w: Web, p: Params) -> R {
         return Ok(me_form(c, "Change Password", "change-password-form", &f, "Save"));
     }
     user_auth::set_password_hash(&c.state.db, user.id, &auth::hash_password(&new)?).await?;
+    c.revoke_other_sessions(user.id).await?;
     Ok(c.redirect_notice("/", "Your password has been changed"))
 }
 

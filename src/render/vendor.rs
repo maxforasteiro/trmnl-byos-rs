@@ -16,6 +16,11 @@ pub fn enable(dir: PathBuf) {
     let _ = DIR.set(dir);
 }
 
+/// The enabled vendor cache directory (served to the local renderer).
+pub fn dir() -> Option<&'static Path> {
+    DIR.get().map(PathBuf::as_path)
+}
+
 /// `(css href, js src)`: `file://` URLs when both cached files exist, else the remote ones.
 pub fn urls() -> (String, String) {
     if let Some(d) = DIR.get() {

@@ -126,7 +126,9 @@ pub async fn generate_sized(state: &AppState, ext: &Extension, mut ctx: Value, s
             let exchanges = exchange::for_extension(state, ext.id).await?;
             let mut sources = exchange::coalesce(&exchanges);
             sources.insert("data".into(), exchange::idx_view(&exchanges));
-            merge(&mut ctx, transformed(state, ext, sources).await);
+            let mut data = Value::Object(transformed(state, ext, sources).await);
+            crate::render::sanitize::sanitize_data(&mut data);
+            merge(&mut ctx, data.as_object().cloned().unwrap_or_default());
         }
         "static" => merge(&mut ctx, Map::from_iter([("source_1".to_owned(), ext.static_body.0.clone())])),
         "image" => {
@@ -134,7 +136,8 @@ pub async fn generate_sized(state: &AppState, ext: &Extension, mut ctx: Value, s
             merge(&mut ctx, sources);
         }
         "webhook" => {
-            let payload = crate::api::webhooks::payload(ext);
+            let mut payload = crate::api::webhooks::payload(ext);
+            crate::render::sanitize::sanitize_data(&mut payload);
             let mut m = payload.as_object().cloned().unwrap_or_default();
             m.insert("data".into(), payload);
             merge(&mut ctx, m);

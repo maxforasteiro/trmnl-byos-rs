@@ -380,8 +380,9 @@ async fn import(w: Web, p: Params) -> R {
     }
 }
 
-/// Live preview stream (unauthenticated like Ruby; exposes only screen images by id).
+/// Live preview stream (authenticated: screen image URLs are otherwise unguessable).
 async fn preview(
+    _web: Web,
     State(state): State<AppState>,
     guard: Option<axum::Extension<crate::api::guard::Guard>>,
     ip: Option<axum::Extension<crate::api::guard::ClientIp>>,

@@ -4,8 +4,9 @@
 /// `plugins.css/js` come from the local vendor cache when present (see `render::vendor`), else trmnl.com.
 pub fn extension_document(content: &str, screen_variables: &str) -> String {
     let (css, js) = super::vendor::urls();
+    let csp = super::chromium::PAGE_CSP;
     format!(
-        r#"<!DOCTYPE html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1,shrink-to-fit=no"><title></title><meta charset="utf-8"><meta name="description" content="A TRMNL server."><meta name="author" content="TRMNL"><link title="TRMNL: Stylesheet" rel="stylesheet" href="{css}"><style>:where(body){{align-items:center;display:flex;flex-direction:column;justify-content:center;}}.screen {{ {screen_variables} }}</style><script src="{js}"></script></head><body class="trmnl">{content}</body></html>"#
+        r#"<!DOCTYPE html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1,shrink-to-fit=no"><title></title><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{csp}"><meta name="description" content="A TRMNL server."><meta name="author" content="TRMNL"><link title="TRMNL: Stylesheet" rel="stylesheet" href="{css}"><style>:where(body){{align-items:center;display:flex;flex-direction:column;justify-content:center;}}.screen {{ {screen_variables} }}</style><script src="{js}"></script></head><body class="trmnl">{content}</body></html>"#
     )
 }
 

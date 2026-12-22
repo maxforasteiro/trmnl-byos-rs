@@ -300,7 +300,11 @@ const FILTERS: &[(&str, F)] = &[
         };
         Ok(json!(rand::rng().random_range(lo..=hi)))
     }),
-    ("json", |v, _| Ok(json!(serde_json::to_string(v).map_err(|e| e.to_string())?))),
+    // `<`, `>`, `&` only occur inside JSON strings, so escaping them keeps the value while making `{{ x | json }}` safe in `<script>`.
+    ("json", |v, _| {
+        let out = serde_json::to_string(v).map_err(|e| e.to_string())?;
+        Ok(json!(out.replace('<', "\\u003c").replace('>', "\\u003e").replace('&', "\\u0026").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")))
+    }),
     ("parse_json", |v, _| Ok(serde_json::from_str::<J>(&s(v)).unwrap_or(J::Null))),
     ("urlEncode", |v, _| Ok(json!(serde_urlencoded::to_string([("", s(v))]).unwrap_or_default().trim_start_matches('=').replace('+', "%20")))),
     ("strip_html", |v, _| Ok(json!(regex::Regex::new(r"(?s)<[^>]*>").unwrap().replace_all(&s(v), "")))),
@@ -472,6 +476,7 @@ mod tests {
     fn larapaper_extras() {
         let c = json!({"l": [{"a": 1}, {"a": 5}], "o": {"k": [1, "x"]}});
         assert_eq!(r("{{ o | json }}", c.clone()), r#"{"k":[1,"x"]}"#);
+        assert_eq!(r("{{ s | json }}", json!({"s": "</script><b>&"})), r#""\u003c/script\u003e\u003cb\u003e\u0026""#);
         assert_eq!(r("{% assign p = '{\"a\":[1,2]}' | parse_json %}{{ p.a[1] }}", json!({})), "2");
         assert_eq!(r("{{ 'a b&c/d' | urlEncode }}", json!({})), "a%20b%26c%2Fd");
         assert_eq!(r("{{ '<p>Hi <b>there</b></p>' | strip_html }}", json!({})), "Hi there");

@@ -36,9 +36,9 @@ pub const SESSION_COOKIE: &str = "terminus_session";
 pub const REMEMBER_COOKIE: &str = "_remember";
 pub const REMEMBER_DAYS: i64 = 14;
 
-/// Cookies get `Secure` when the public URL is https.
+/// Cookies get `Secure` when the public URL is https (or `SECURE_COOKIES=true`).
 pub fn secure_cookies(config: &Config) -> bool {
-    config.api_uri.as_deref().is_some_and(|u| u.starts_with("https://"))
+    config.secure_cookies.unwrap_or_else(|| config.api_uri.as_deref().is_some_and(|u| u.starts_with("https://")))
 }
 
 /// Cookie value for a stored remember key: `<user_id>_<sha256(app_secret:key)>` (the raw key never leaves the DB).
@@ -144,6 +144,18 @@ pub async fn end_session(state: &AppState, jar: SignedCookieJar) -> Result<Signe
         ActiveSessionKey::delete(&state.db, uid, &sid).await?;
     }
     Ok(jar.remove(Cookie::build(SESSION_COOKIE).path("/")))
+}
+
+/// After a credential change: drop every other web session, all remember keys and all API refresh tokens of
+/// `user_id`, keeping only the session in `jar` (if any).
+pub async fn revoke_other_sessions(state: &AppState, jar: &SignedCookieJar, user_id: i64) -> Result<()> {
+    let keep = jar.get(SESSION_COOKIE).and_then(|c| parse_cookie(c.value())).filter(|(uid, _)| *uid == user_id).map(|(_, sid)| sid).unwrap_or_default();
+    let mut tx = state.db.begin().await?;
+    sqlx::query("DELETE FROM user_active_session_key WHERE user_id = ? AND session_id <> ?").bind(user_id).bind(&keep).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM user_jwt_refresh_key WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
+    RememberKey::delete(&mut *tx, user_id).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 fn parse_cookie(v: &str) -> Option<(i64, String)> {
