@@ -14,6 +14,8 @@ pub struct Config {
     /// Root of served/stored files (`uploads/`, `fonts/`, ...). Ruby: `public/`.
     pub public_root: PathBuf,
     pub chrome_url: Option<String>,
+    /// `CHROME_SHARES_FS`: keep `file://` vendor/font links with a remote `CHROME_URL`. Only valid with the bundled `renderer` (or one that opens html as a `file://` page and mounts `public_root/vendor` and fonts read-only at the same absolute paths); NOT stock browserless (about:blank blocks `file://` subresources).
+    pub chrome_shares_fs: bool,
     // --- Ruby settings (19) ---
     pub allowed_uris: Vec<String>,
     pub api_access_token_period: i64,
@@ -59,6 +61,11 @@ pub struct Config {
 pub const NO_EXPIRY_SECS: i64 = 3_155_760_000;
 
 impl Config {
+    /// Whether `file://` vendor/font links are usable: Chrome runs here, or the remote one shares our filesystem.
+    pub fn vendor_local(&self) -> bool {
+        self.chrome_url.is_none() || self.chrome_shares_fs
+    }
+
     pub fn from_env() -> Result<Self> {
         Self::from_lookup(|k| std::env::var(k).ok())
     }
@@ -118,6 +125,7 @@ impl Config {
             database_url: s("DATABASE_URL").unwrap_or_else(|| "sqlite://terminus.db?mode=rwc".into()),
             bind: s("BIND").unwrap_or_else(|| format!("0.0.0.0:{}", s("PORT").unwrap_or_else(|| "2300".into()))),
             chrome_url: s("CHROME_URL"),
+            chrome_shares_fs: boolean("CHROME_SHARES_FS", false)?,
             allowed_uris: list("ALLOWED_URIS"),
             api_access_token_period: period,
             app_secret,
@@ -178,5 +186,22 @@ mod tests {
     #[test]
     fn short_secret_rejected() {
         assert!(Config::from_lookup(|k| (k == "APP_SECRET").then(|| "short".into())).is_err());
+    }
+
+    #[test]
+    fn vendor_local_combinations() {
+        let c = |url: Option<&str>, fs: Option<&str>| {
+            Config::from_lookup(|k| match k {
+                "CHROME_URL" => url.map(Into::into),
+                "CHROME_SHARES_FS" => fs.map(Into::into),
+                _ => None,
+            })
+            .unwrap()
+            .vendor_local()
+        };
+        assert!(c(None, None));
+        assert!(!c(Some("http://r:3000"), None));
+        assert!(!c(Some("http://r:3000"), Some("false")));
+        assert!(c(Some("http://r:3000"), Some("true")));
     }
 }

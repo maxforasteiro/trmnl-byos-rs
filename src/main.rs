@@ -5,6 +5,11 @@ use trmnl_byos::{app, config::Config, db, jobs, state::AppState};
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,sqlx=warn".into())).init();
 
+    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
+        let url = trmnl_byos::healthcheck_url(std::env::var("BIND").ok().as_deref(), std::env::var("PORT").ok().as_deref());
+        std::process::exit(if trmnl_byos::healthcheck(&url).await { 0 } else { 1 });
+    }
+
     let config = Config::from_env()?;
     let pool = db::connect(&config.database_url).await?;
     db::migrate(&pool).await?;
@@ -19,7 +24,7 @@ async fn main() -> Result<()> {
         }
     }
 
-    if config.chrome_url.is_none() {
+    if config.vendor_local() {
         let dir = std::env::var("VENDOR_ROOT").map(Into::into).unwrap_or_else(|_| config.public_root.join("vendor"));
         trmnl_byos::render::vendor::enable(dir.clone());
         let fonts = config.fonts_root.clone();
