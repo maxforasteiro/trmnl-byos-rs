@@ -26,6 +26,7 @@ pub const MAX_BODY: usize = 5 * 1024 * 1024;
 pub const MAX_DIM: u32 = 4096;
 /// One deadline for queue wait + render, kept under the app client's 60s so the service answers (503/504) first.
 pub const TOTAL_TIMEOUT: Duration = Duration::from_secs(55);
+const DNS_TIMEOUT: Duration = Duration::from_secs(5);
 pub const QUEUE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct Settings {
@@ -99,12 +100,23 @@ async fn host_allowed(url: &str, private: bool) -> bool {
     if let Ok(ip) = host.parse::<IpAddr>() {
         return !blocked_ip(ip, private);
     }
-    match tokio::net::lookup_host((host, u.port_or_known_default().unwrap_or(80))).await {
-        Ok(addrs) => {
+    match tokio::time::timeout(DNS_TIMEOUT, tokio::net::lookup_host((host, u.port_or_known_default().unwrap_or(80)))).await {
+        Ok(Ok(addrs)) => {
             let addrs: Vec<_> = addrs.collect();
             !addrs.is_empty() && addrs.iter().all(|a| !blocked_ip(a.ip(), private))
         }
-        Err(_) => false,
+        _ => false,
+    }
+}
+
+/// Run `work` (DNS, queue, render) under one absolute deadline; expiry is a 504.
+pub async fn with_deadline(deadline: tokio::time::Instant, work: impl std::future::Future<Output = Response>) -> Response {
+    match tokio::time::timeout_at(deadline, work).await {
+        Ok(r) => r,
+        Err(_) => {
+            tracing::error!("request deadline exceeded");
+            err(StatusCode::GATEWAY_TIMEOUT, "render timed out")
+        }
     }
 }
 
@@ -116,6 +128,10 @@ pub async fn healthcheck(url: &str) -> bool {
 
 async fn screenshot(State(s): State<Arc<Shared>>, body: Bytes) -> Response {
     let deadline = tokio::time::Instant::now() + s.settings.total_timeout;
+    with_deadline(deadline, handle(s, body, deadline)).await
+}
+
+async fn handle(s: Arc<Shared>, body: Bytes, deadline: tokio::time::Instant) -> Response {
     let req: Req = match serde_json::from_slice(&body) {
         Ok(r) => r,
         Err(e) => return bad(e),

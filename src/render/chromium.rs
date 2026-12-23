@@ -95,7 +95,7 @@ pub async fn local(bin: &std::path::Path, target: Target<'_>, width: u32, height
     let budget = (default_timeout.clamp(1, 60) * 1000).min(15_000);
     // New process group so a timeout/drop can kill Chrome's zygote/GPU/renderer children too, not just the leader.
     // `--no-sandbox` (in FLAGS) is needed in containers without user namespaces; mitigate with container hardening.
-    let child = Command::new(bin)
+    let mut child = Command::new(bin)
         .args(FLAGS)
         .arg(format!("--user-data-dir={}", dir.path().join("profile").display()))
         .arg(format!("--window-size={width},{height}"))
@@ -109,23 +109,55 @@ pub async fn local(bin: &std::path::Path, target: Target<'_>, width: u32, height
         .kill_on_drop(true)
         .process_group(0)
         .spawn()?;
-    let mut group = GroupKill(child.id());
-    let res = tokio::time::timeout(timeout, child.wait_with_output()).await.map_err(|_| ChromeTimeout)??;
-    group.0 = None;
+    let mut stderr = child.stderr.take().expect("stderr is piped");
+    let stderr_task = tokio::spawn(async move {
+        let mut buf = Vec::new();
+        let _ = tokio::io::AsyncReadExt::read_to_end(&mut stderr, &mut buf).await;
+        buf
+    });
+    let mut run = Running { child, reaped: false };
+    let status = match tokio::time::timeout(timeout, run.child.wait()).await {
+        Ok(st) => {
+            run.reaped = true;
+            st?
+        }
+        Err(_) => {
+            // Signal the group while the leader is still unreaped (a zombie keeps the pgid reserved), then reap it.
+            run.kill_group();
+            let _ = run.child.wait().await;
+            run.reaped = true;
+            stderr_task.abort();
+            return Err(ChromeTimeout.into());
+        }
+    };
+    let stderr = tokio::time::timeout(Duration::from_secs(1), stderr_task).await.ok().and_then(Result::ok).unwrap_or_default();
     match tokio::fs::read(&out).await {
         Ok(b) if !b.is_empty() => Ok(b),
-        _ => bail!("Chrome produced no screenshot ({}): {}", res.status, String::from_utf8_lossy(&res.stderr).lines().last().unwrap_or("")),
+        _ => bail!("Chrome produced no screenshot ({}): {}", status, String::from_utf8_lossy(&stderr).lines().last().unwrap_or("")),
     }
 }
 
-/// Kills the child's whole process group on drop (timeout or cancelled request) unless disarmed after a normal wait.
-struct GroupKill(Option<u32>);
+/// Owns the Chrome leader. Until it has been waited on it is a zombie at worst, so its pgid cannot be reused and
+/// `kill(-pgid)` is safe. On drop without reaping (cancelled request) the whole group is killed first; tokio then
+/// kills and reaps the leader (`kill_on_drop`).
+struct Running {
+    child: tokio::process::Child,
+    reaped: bool,
+}
 
-impl Drop for GroupKill {
+impl Running {
+    fn kill_group(&self) {
+        if let Some(pgid) = self.child.id().and_then(|p| i32::try_from(p).ok()) {
+            // SAFETY: plain kill(2) on the process group we created with process_group(0); leader not yet reaped.
+            unsafe { libc::kill(-pgid, libc::SIGKILL) };
+        }
+    }
+}
+
+impl Drop for Running {
     fn drop(&mut self) {
-        if let Some(pid) = self.0.and_then(|p| i32::try_from(p).ok()) {
-            // SAFETY: plain kill(2) on a group we created; the leader is not yet reaped so the pgid is still ours.
-            unsafe { libc::kill(-pid, libc::SIGKILL) };
+        if !self.reaped {
+            self.kill_group();
         }
     }
 }

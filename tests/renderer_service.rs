@@ -3,6 +3,7 @@ use std::{os::unix::fs::PermissionsExt, time::Duration};
 use axum::{
     body::Body,
     http::{Request, StatusCode},
+    response::IntoResponse,
 };
 use http_body_util::BodyExt;
 use tower::ServiceExt;
@@ -167,4 +168,40 @@ async fn render_past_deadline_is_504() {
     let (st, body) = post(app, r#"{"viewport":{"width":1,"height":1},"html":"x"}"#.into()).await;
     assert_eq!((st, body.as_slice()), (StatusCode::GATEWAY_TIMEOUT, &b"render timed out"[..]));
     assert!(t.elapsed() < Duration::from_secs(3));
+}
+
+#[tokio::test]
+async fn with_deadline_maps_expiry_to_504() {
+    let at = tokio::time::Instant::now() + Duration::from_millis(100);
+    let r = service::with_deadline(at, async {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        StatusCode::OK.into_response()
+    })
+    .await;
+    assert_eq!(r.status(), StatusCode::GATEWAY_TIMEOUT);
+    let at = tokio::time::Instant::now() + Duration::from_secs(5);
+    assert_eq!(service::with_deadline(at, async { StatusCode::OK.into_response() }).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn timeout_kills_forked_grandchildren() {
+    let d = tempfile::tempdir().unwrap();
+    let pidfile = d.path().join("pid");
+    let bin = d.path().join("forky");
+    std::fs::write(&bin, format!("#!/bin/sh\nsleep 30 &\necho $! > {}\nsleep 30\n", pidfile.display())).unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let err = chromium::local(&bin, chromium::Target::Html("x"), 1, 1, 5, Duration::from_secs(1)).await.unwrap_err();
+    assert!(err.is::<chromium::ChromeTimeout>());
+    let pid: i32 = std::fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
+    assert!(pid > 1);
+    let mut dead = false;
+    for _ in 0..40 {
+        // SAFETY: signal 0 only probes existence of the grandchild pid.
+        if unsafe { libc::kill(pid, 0) } == -1 {
+            dead = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(dead, "grandchild {pid} survived");
 }
