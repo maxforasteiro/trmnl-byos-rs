@@ -110,9 +110,16 @@ pub async fn local(bin: &std::path::Path, target: Target<'_>, width: u32, height
         .process_group(0)
         .spawn()?;
     let mut stderr = child.stderr.take().expect("stderr is piped");
-    let stderr_task = tokio::spawn(async move {
-        let mut buf = Vec::new();
-        let _ = tokio::io::AsyncReadExt::read_to_end(&mut stderr, &mut buf).await;
+    // Keep draining (so Chrome never blocks on a full pipe) but retain only the last 64 KiB.
+    let mut stderr_task = tokio::spawn(async move {
+        const CAP: usize = 64 * 1024;
+        let (mut buf, mut chunk) = (Vec::new(), [0u8; 8192]);
+        while let Ok(n @ 1..) = tokio::io::AsyncReadExt::read(&mut stderr, &mut chunk).await {
+            buf.extend_from_slice(&chunk[..n]);
+            if buf.len() > CAP {
+                buf.drain(..buf.len() - CAP);
+            }
+        }
         buf
     });
     let mut run = Running { child, reaped: false };
@@ -130,7 +137,14 @@ pub async fn local(bin: &std::path::Path, target: Target<'_>, width: u32, height
             return Err(ChromeTimeout.into());
         }
     };
-    let stderr = tokio::time::timeout(Duration::from_secs(1), stderr_task).await.ok().and_then(Result::ok).unwrap_or_default();
+    // A descendant may still hold the pipe open after the leader exits: bound the wait and abort the reader.
+    let stderr = match tokio::time::timeout(Duration::from_secs(1), &mut stderr_task).await {
+        Ok(joined) => joined.unwrap_or_default(),
+        Err(_) => {
+            stderr_task.abort();
+            Vec::new()
+        }
+    };
     match tokio::fs::read(&out).await {
         Ok(b) if !b.is_empty() => Ok(b),
         _ => bail!("Chrome produced no screenshot ({}): {}", status, String::from_utf8_lossy(&stderr).lines().last().unwrap_or("")),

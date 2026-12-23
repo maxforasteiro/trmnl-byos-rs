@@ -241,3 +241,15 @@ async fn cancelled_render_kills_forked_grandchildren() {
     run.abort();
     assert_dies(pid).await;
 }
+
+#[tokio::test]
+async fn leader_exit_with_stderr_held_returns_promptly() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = d.path().join("lingering");
+    std::fs::write(&bin, "#!/bin/sh\nsleep 30 &\nexit 1\n").unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let t = std::time::Instant::now();
+    let err = chromium::local(&bin, chromium::Target::Html("x"), 1, 1, 5, Duration::from_secs(20)).await.unwrap_err();
+    assert!(!err.is::<chromium::ChromeTimeout>());
+    assert!(t.elapsed() < Duration::from_secs(5), "local() hung on the stderr pipe");
+}
