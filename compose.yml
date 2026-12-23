@@ -1,18 +1,53 @@
 services:
   terminus:
     build: .
+    init: true
     restart: unless-stopped
+    depends_on:
+      renderer:
+        condition: service_healthy
     ports:
       - "2300:2300"
     environment:
       APP_SECRET: ${APP_SECRET:?set APP_SECRET (>= 64 chars recommended)}
       API_URI: ${API_URI:-http://localhost:2300}
+      CHROME_URL: http://renderer:3000
+      CHROME_SHARES_FS: "true"
     volumes:
       - data:/app/data
       - uploads:/app/public/uploads
+      # Populated from the image on first create (vendor css/js) and by the app's font sync at runtime.
+      - vendor:/app/public/vendor
+      - fonts:/app/public/fonts
+    networks: [default, render]
+
+  renderer:
+    build:
+      context: .
+      dockerfile: Dockerfile.renderer
+    restart: unless-stopped
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    pids_limit: 256
+    mem_limit: 1g
+    # Own network shared only with the app; no published ports, no secrets, no data/uploads mounts.
+    networks: [render]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=256m,mode=1777,uid=65532,gid=65532
     # Chromium needs a larger /dev/shm than Docker's 64 MB default.
     shm_size: 512m
+    # Html is opened as file:// so assets must exist at the same absolute paths as in the app container.
+    volumes:
+      - vendor:/app/public/vendor:ro
+      - fonts:/app/public/fonts:ro
+
+networks:
+  render:
 
 volumes:
   data:
   uploads:
+  vendor:
+  fonts:

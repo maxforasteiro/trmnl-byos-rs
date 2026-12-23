@@ -1,0 +1,41 @@
+# Renderer: Debian Chromium (the CLI --screenshot path; chromedp/headless-shell 148 hangs on it, see README) + the `renderer` HTTP binary on distroless (no shell, no package manager).
+FROM rust:1-bookworm AS build
+WORKDIR /src
+COPY . .
+RUN cargo build --release --bin renderer && cp target/release/renderer /renderer
+
+# Collect every shared library chrome + renderer need, plus runtime-dlopen'd NSS, fontconfig and fonts, into /stage.
+FROM debian:bookworm-slim AS libs
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends chromium libnss3 ca-certificates fontconfig fonts-liberation fonts-dejavu-core \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=build /renderer /renderer
+RUN set -eu; mkdir -p /stage/usr/lib /stage/tmp /stage/etc /stage/usr/share /stage/usr/local/bin; chmod 1777 /stage/tmp; \
+    # ELF set = chromium, renderer and the NSS modules NSS dlopen()s at runtime; ldd over each yields their transitive deps (e.g. libsqlite3).
+    { echo /usr/lib/chromium/chromium; echo /renderer; \
+      ls /usr/lib/*-linux-gnu/libnss*.so* /usr/lib/*-linux-gnu/libsoftokn3.so /usr/lib/*-linux-gnu/libfreebl*.so \
+         /usr/lib/*-linux-gnu/libnssckbi.so /usr/lib/*-linux-gnu/libnssdbm3.so; \
+    } | sort -u > /elfs; \
+    for f in $(cat /elfs); do ldd "$f" > /ldd.out; if grep -q "not found" /ldd.out; then cat /ldd.out; exit 1; fi; \
+      awk '/=> \//{print $3} /^[ \t]*\/lib/{print $1}' /ldd.out; done | sort -u > /deps; \
+    cat /elfs /deps | sort -u | while read -r f; do cp --parents -L "$f" /stage; done; \
+    cp --parents -L /lib64/ld-linux-x86-64.so.2 /lib/ld-linux-aarch64.so.1 /stage 2>/dev/null || true; \
+    cp -a /etc/fonts /stage/etc/fonts; cp -a /usr/share/fontconfig /stage/usr/share/fontconfig; \
+    mkdir -p /stage/usr/share/fonts && cp -a /usr/share/fonts/truetype /stage/usr/share/fonts/; \
+    cp -a /etc/ssl /stage/etc/ssl; \
+    cp /renderer /stage/usr/local/bin/renderer; \
+    cp -a /usr/lib/chromium/. /stage/usr/lib/chromium/; rm /stage/renderer; \
+    # Verify against the assembled rootfs: resolve every ELF with the staged loader inside a chroot, and reject dangling fontconfig links.
+    LD=$(cd /stage && ls lib/ld-linux-*.so.* lib64/ld-linux-*.so.* 2>/dev/null | head -1); \
+    for f in $(sed "s#^/renderer\$#/usr/local/bin/renderer#" /elfs); do chroot /stage "/$LD" --list "$f" > /ldd.out; if grep -q "not found" /ldd.out; then echo "$f"; cat /ldd.out; exit 1; fi; done; \
+    test -z "$(find /stage/etc/fonts -type l | while read -r l; do t=$(readlink "$l"); case "$t" in /*) [ -e "/stage$t" ] || echo "$l";; *) [ -e "$(dirname "$l")/$t" ] || echo "$l";; esac; done)"
+
+FROM gcr.io/distroless/base-debian12:nonroot
+COPY --from=libs /stage/ /
+ENV CHROME_BIN=/usr/lib/chromium/chromium \
+    RENDERER_PORT=3000 \
+    HOME=/tmp
+USER 65532:65532
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s CMD ["/usr/local/bin/renderer","healthcheck"]
+ENTRYPOINT ["/usr/local/bin/renderer"]
