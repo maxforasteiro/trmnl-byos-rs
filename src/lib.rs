@@ -80,7 +80,7 @@ pub fn healthcheck_url(bind: Option<&str>, port: Option<&str>) -> String {
 
 /// Container healthcheck: true if `GET url` answers 2xx within 3s.
 pub async fn healthcheck(url: &str) -> bool {
-    let Ok(client) = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(3)).build() else {
+    let Ok(client) = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).user_agent("trmnl-byos-healthcheck").timeout(std::time::Duration::from_secs(3)).build() else {
         return false;
     };
     client.get(url).send().await.is_ok_and(|r| r.status().is_success())
@@ -126,6 +126,24 @@ mod healthcheck_tests {
         assert!(healthcheck(&serve(200).await).await);
         assert!(!healthcheck(&serve(500).await).await);
         assert!(!healthcheck("http://127.0.0.1:1/up").await);
+    }
+
+    #[tokio::test]
+    async fn sends_user_agent() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/up", l.local_addr().unwrap());
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            loop {
+                let (mut s, _) = l.accept().await.unwrap();
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+                let status = if req.lines().any(|l| l.strip_prefix("user-agent:").is_some_and(|v| !v.trim().is_empty())) { 200 } else { 403 };
+                let _ = s.write_all(format!("HTTP/1.1 {status} X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").as_bytes()).await;
+            }
+        });
+        assert!(healthcheck(&url).await);
     }
 
     #[tokio::test]
