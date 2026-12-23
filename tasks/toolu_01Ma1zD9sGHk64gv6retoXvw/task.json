@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Ma1zD9sGHk64gv6retoXvw",
+  "agent_id": "ses_d5c74c7a2ffeEjIun50y9xDmCT",
+  "subagent_type": "general",
+  "task_description": "Index repo with spannercg",
+  "token_usage": {
+    "input_tokens": 14,
+    "cache_creation_tokens": 4960,
+    "cache_read_tokens": 184268,
+    "output_tokens": 2063,
+    "api_call_count": 6
+  },
+  "started_at": "2026-12-23T16:35:39.867+01:00",
+  "completed_at": "2026-12-23T16:36:05.24684+01:00"
+}
