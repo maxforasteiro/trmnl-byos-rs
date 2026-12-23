@@ -120,6 +120,17 @@ pub async fn with_deadline(deadline: tokio::time::Instant, work: impl std::futur
     }
 }
 
+/// Boolean env flag, same accepted set as `Config`. Unset/empty gives `default`; anything unrecognised is an error so a
+/// security flag can never silently fall back.
+pub fn parse_flag(key: &str, raw: Option<&str>, default: bool) -> Result<bool, String> {
+    match raw.map(|v| v.trim().to_lowercase()).as_deref() {
+        None | Some("") => Ok(default),
+        Some("true" | "1" | "yes" | "on" | "t") => Ok(true),
+        Some("false" | "0" | "no" | "off" | "f") => Ok(false),
+        Some(_) => Err(format!("{key} must be a boolean")),
+    }
+}
+
 /// GET `url`; true only for a 2xx answer. Redirects are not followed.
 pub async fn healthcheck(url: &str) -> bool {
     let Ok(client) = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(3)).build() else { return false };

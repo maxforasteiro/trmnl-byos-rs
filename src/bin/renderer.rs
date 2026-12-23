@@ -5,13 +5,34 @@ use std::process::ExitCode;
 
 use trmnl_byos::render::{chromium::find_binary, service};
 
-fn env_num<T: std::str::FromStr>(k: &str, default: T) -> T {
-    std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+/// Unset/empty gives `default`; an unparseable value is an error rather than a silent fallback.
+fn env_num<T: std::str::FromStr>(k: &str, default: T) -> Result<T, String> {
+    match std::env::var(k) {
+        Ok(v) if !v.trim().is_empty() => v.trim().parse().map_err(|_| format!("{k} is invalid: {v:?}")),
+        _ => Ok(default),
+    }
+}
+
+fn settings(bin: std::path::PathBuf) -> Result<service::Settings, String> {
+    Ok(service::Settings {
+        bin,
+        default_timeout: env_num("FERRUM_DEFAULT_TIMEOUT", 60)?,
+        concurrency: env_num("RENDERER_CONCURRENCY", 3)?,
+        block_private: service::parse_flag("RENDERER_BLOCK_PRIVATE_HOSTS", std::env::var("RENDERER_BLOCK_PRIVATE_HOSTS").ok().as_deref(), false)?,
+        queue_timeout: service::QUEUE_TIMEOUT,
+        total_timeout: service::TOTAL_TIMEOUT,
+    })
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let port: u16 = env_num("RENDERER_PORT", 3000);
+    let port: u16 = match env_num("RENDERER_PORT", 3000) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
         let ok = service::healthcheck(&format!("http://127.0.0.1:{port}/up")).await;
         return if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE };
@@ -21,13 +42,12 @@ async fn main() -> ExitCode {
         eprintln!("Chrome/Chromium not found (set CHROME_BIN)");
         return ExitCode::FAILURE;
     };
-    let settings = service::Settings {
-        bin,
-        default_timeout: env_num("FERRUM_DEFAULT_TIMEOUT", 60),
-        concurrency: env_num("RENDERER_CONCURRENCY", 3),
-        block_private: env_num("RENDERER_BLOCK_PRIVATE_HOSTS", false),
-        queue_timeout: service::QUEUE_TIMEOUT,
-        total_timeout: service::TOTAL_TIMEOUT,
+    let settings = match settings(bin) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
     };
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
         Ok(l) => l,

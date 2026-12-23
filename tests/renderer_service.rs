@@ -253,3 +253,16 @@ async fn leader_exit_with_stderr_held_returns_promptly() {
     assert!(!err.is::<chromium::ChromeTimeout>());
     assert!(t.elapsed() < Duration::from_secs(5), "local() hung on the stderr pipe");
 }
+
+#[test]
+fn parse_flag_accepts_config_set_and_rejects_garbage() {
+    for v in ["true", "TRUE", "1", "yes", "On", "t", " true "] {
+        assert_eq!(service::parse_flag("K", Some(v), false), Ok(true), "{v}");
+    }
+    for v in ["false", "FALSE", "0", "no", "off", "f"] {
+        assert_eq!(service::parse_flag("K", Some(v), true), Ok(false), "{v}");
+    }
+    assert_eq!(service::parse_flag("K", None, true), Ok(true));
+    assert_eq!(service::parse_flag("K", Some(""), false), Ok(false));
+    assert_eq!(service::parse_flag("K", Some("maybe"), false), Err("K must be a boolean".into()));
+}
