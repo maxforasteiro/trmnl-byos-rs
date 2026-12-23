@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_012nCwB3Y6J41tfmpJrtmdP1",
+  "agent_id": "ses_d5c84a21cffeKm78Edks3b3tBB",
+  "subagent_type": "general",
+  "task_description": "Stop PR1 work",
+  "token_usage": {
+    "input_tokens": 895,
+    "cache_creation_tokens": 1907,
+    "cache_read_tokens": 38138,
+    "output_tokens": 162,
+    "api_call_count": 1
+  },
+  "started_at": "2026-12-23T16:19:17.329+01:00",
+  "completed_at": "2026-12-23T16:25:23.706353+01:00"
+}
