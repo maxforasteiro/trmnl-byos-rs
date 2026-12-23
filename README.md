@@ -68,3 +68,11 @@ and `/app/public/uploads`. Font/model/firmware sync jobs and gallery import need
 - Framework css/js (~19 MB) are fetched from trmnl.com, not committed; an offline first boot links the remote URLs.
 - Dithering is not byte-identical to ImageMagick.
 - Not verified: Docker image run on CI, long-running soak.
+
+## Standalone renderer
+
+`renderer` (second binary, `src/bin/renderer.rs`) serves the browserless-style protocol the app uses when `CHROME_URL` is set, driving a local Chrome/headless-shell. Point the app at it with `CHROME_URL=http://renderer:3000`.
+
+- `POST /screenshot` — JSON `{"viewport":{"width","height"}, "html": "<...>" | "url": "https://..."}` (exactly one of html/url; other browserless fields are ignored). `200` + PNG, or an error status with a text body: `400` invalid JSON/dimensions (1..=4096)/non-http(s) url, `413` body over 5 MiB, `500` Chrome failure, `504` timeout. HTML is written to a temp dir and opened as `file://`, so vendor assets at the same absolute paths must be mounted read-only.
+- `GET /up` — `ok`. `renderer healthcheck` GETs it on `127.0.0.1:$RENDERER_PORT` and exits 0/1 (no curl needed).
+- Env: `CHROME_BIN` (Chrome path; probed if unset), `RENDERER_PORT` (3000), `FERRUM_DEFAULT_TIMEOUT` (60), `RENDERER_CONCURRENCY` (3).

@@ -41,7 +41,7 @@ pub async fn screenshot_url(config: &Config, url: &str, width: u32, height: u32)
 }
 
 #[derive(Clone, Copy)]
-enum Target<'a> {
+pub enum Target<'a> {
     Html(&'a str),
     Url(&'a str),
 }
@@ -50,7 +50,10 @@ async fn capture(config: &Config, target: Target<'_>, width: u32, height: u32) -
     let _permit = permits().acquire().await?;
     match &config.chrome_url {
         Some(url) => remote(url, target, width, height).await,
-        None => local(config, target, width, height).await,
+        None => {
+            let bin = find_binary().ok_or_else(|| anyhow!("Chrome/Chromium not found (set CHROME_BIN or CHROME_URL)"))?;
+            local(&bin, target, width, height, config.ferrum_default_timeout).await
+        }
     }
 }
 
@@ -72,8 +75,8 @@ async fn remote(url: &str, target: Target<'_>, width: u32, height: u32) -> Resul
     Ok(res.bytes().await?.to_vec())
 }
 
-async fn local(config: &Config, target: Target<'_>, width: u32, height: u32) -> Result<Vec<u8>> {
-    let bin = find_binary().ok_or_else(|| anyhow!("Chrome/Chromium not found (set CHROME_BIN or CHROME_URL)"))?;
+/// Run the Chrome CLI at `bin` once (no semaphore); `default_timeout` is `FERRUM_DEFAULT_TIMEOUT` seconds.
+pub async fn local(bin: &std::path::Path, target: Target<'_>, width: u32, height: u32, default_timeout: u64) -> Result<Vec<u8>> {
     let dir = tempfile::Builder::new().prefix("trmnl-shot").tempdir()?;
     let (page, out) = (dir.path().join("page.html"), dir.path().join("shot.png"));
     let location = match target {
@@ -83,7 +86,7 @@ async fn local(config: &Config, target: Target<'_>, width: u32, height: u32) -> 
         }
         Target::Url(url) => url.to_owned(),
     };
-    let budget = (config.ferrum_default_timeout.clamp(1, 60) * 1000).min(15_000);
+    let budget = (default_timeout.clamp(1, 60) * 1000).min(15_000);
     let child = Command::new(bin)
         .args(FLAGS)
         .arg(format!("--user-data-dir={}", dir.path().join("profile").display()))

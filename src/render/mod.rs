@@ -11,6 +11,7 @@ pub mod mashup;
 pub mod mold;
 pub mod sanitize;
 pub mod screenshot;
+pub mod service;
 pub mod storage;
 pub mod vendor;
 
