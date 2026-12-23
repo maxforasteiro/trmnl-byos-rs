@@ -33,8 +33,34 @@ Logging: `RUST_LOG` (default `info,sqlx=warn`).
 APP_SECRET=$(openssl rand -hex 40) docker compose up --build   # http://localhost:2300
 ```
 
-Multi-stage image with Chromium, `static/` and the cached framework assets; runs as non-root (uid 10001). Volumes: `/app/data` (SQLite)
-and `/app/public/uploads`. Font/model/firmware sync jobs and gallery import need internet.
+Two images (see "Docker: split app + renderer" below). Font/model/firmware sync jobs and gallery import need internet.
+
+## Docker: split app + renderer
+
+- `Dockerfile` (app): distroless `cc-debian12`, no Chromium/shell/curl; ~115 MB on disk (arm64). Runs as uid 10001 (same as the old image, so
+  existing volumes need no chown). `HEALTHCHECK` is `trmnl-byos healthcheck`. Use `init: true` (compose does) for zombie reaping.
+- `Dockerfile.renderer`: Debian Chromium + the `renderer` binary on distroless `base-debian12`, shared libs copied from a build stage; ~666 MB on disk
+  (arm64; the old single image was 839 MB). Runs as uid 65532, no shell. Env: `CHROME_BIN`, `RENDERER_PORT` (3000), `FERRUM_DEFAULT_TIMEOUT`,
+  `RENDERER_CONCURRENCY`, `RENDERER_BLOCK_PRIVATE_HOSTS`. Chromium comes from Debian, not `chromedp/headless-shell`: its 148 build hung on the
+  CLI `--screenshot` mode this server uses.
+- The app talks to the renderer via `CHROME_URL=http://renderer:3000` with `CHROME_SHARES_FS=true`. HTML is opened as `file://`, so the renderer
+  mounts the `vendor` and `fonts` named volumes read-only at the same paths (`/app/public/vendor`, `/app/public/fonts`). Both volumes are filled from
+  the app image on first create (vendor) and by the app's font sync at runtime (fonts); the renderer can start before fonts exist (text falls back to
+  system fonts until the first sync). After upgrading the image, `docker volume rm <project>_vendor` to refresh the cached css/js.
+
+### Renderer hardening (it is the security control; Chromium runs with `--no-sandbox`)
+
+Compose puts the renderer alone on its own `render` network (shared only with the app), publishes no ports, drops all caps, sets
+`no-new-privileges`, read-only root fs with a 256 MB `/tmp` tmpfs, `pids_limit`, `mem_limit: 1g`, `init: true`.
+**Never give the renderer secrets or sensitive mounts**: no `APP_SECRET`, no `.env`, no `data`/`uploads` volumes. Compose alone cannot block LAN or
+cloud-metadata egress: set `RENDERER_BLOCK_PRIVATE_HOSTS=true` (opt-in, best-effort) and, ideally, add a host firewall rule dropping traffic from the
+renderer network's subnet to RFC1918, link-local (169.254.0.0/16) and other internal ranges (e.g. `DOCKER-USER` iptables chain).
+
+### NAS migration
+
+Volume names (`<project>_data`, `<project>_uploads`) are unchanged and uid 10001 is kept, so no chown is needed. Steps: back up the volumes, tag the
+old image, ship source, `docker compose build && docker compose up -d` (new `vendor`/`fonts` volumes are created; fonts resync from the app, or copy
+the old `public/fonts` contents in). Check `/up` on both services. The NAS is x86_64: the amd64 build must be verified there (only arm64 was tested).
 
 ## CLI
 

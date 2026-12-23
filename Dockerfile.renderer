@@ -1,0 +1,34 @@
+# Renderer: Debian Chromium (the CLI --screenshot path; chromedp/headless-shell 148 hangs on it, see README) + the `renderer` HTTP binary on distroless (no shell, no package manager).
+FROM rust:1-bookworm AS build
+WORKDIR /src
+COPY . .
+RUN cargo build --release --bin renderer && cp target/release/renderer /renderer
+
+# Collect every shared library chrome + renderer need, plus runtime-dlopen'd NSS, fontconfig and fonts, into /stage.
+FROM debian:bookworm-slim AS libs
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends chromium libnss3 ca-certificates fontconfig fonts-liberation fonts-dejavu-core \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=build /renderer /renderer
+RUN set -eu; mkdir -p /stage/usr/lib /stage/tmp /stage/etc /stage/usr/share /stage/usr/local/bin; chmod 1777 /stage/tmp; \
+    { ldd /usr/lib/chromium/chromium /renderer | awk '/=> \//{print $3} /^\s*\/lib/{print $1}'; \
+      ls /usr/lib/*-linux-gnu/libnss*.so* /usr/lib/*-linux-gnu/libsoftokn3.so /usr/lib/*-linux-gnu/libfreebl*.so \
+         /usr/lib/*-linux-gnu/libnssckbi.so /usr/lib/*-linux-gnu/libnssdbm3.so 2>/dev/null; \
+    } | sort -u | while read -r f; do cp --parents -L "$f" /stage; done; \
+    cp --parents -L /lib64/ld-linux-x86-64.so.2 /lib/ld-linux-aarch64.so.1 /stage 2>/dev/null || true; \
+    cp -a /etc/fonts /stage/etc/fonts; \
+    mkdir -p /stage/usr/share/fonts && cp -a /usr/share/fonts/truetype /stage/usr/share/fonts/; \
+    cp -a /etc/ssl /stage/etc/ssl; \
+    cp /renderer /stage/usr/local/bin/renderer; \
+    cp -a /usr/lib/chromium /stage/usr/lib/chromium; \
+    ! ldd /usr/lib/chromium/chromium | grep "not found"
+
+FROM gcr.io/distroless/base-debian12:nonroot
+COPY --from=libs /stage/ /
+ENV CHROME_BIN=/usr/lib/chromium/chromium \
+    RENDERER_PORT=3000 \
+    HOME=/tmp
+USER 65532:65532
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s CMD ["/usr/local/bin/renderer","healthcheck"]
+ENTRYPOINT ["/usr/local/bin/renderer"]

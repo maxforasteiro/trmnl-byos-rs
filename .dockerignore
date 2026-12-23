@@ -1,7 +1,11 @@
 target
 .git
+.github
 *.db
 public/uploads
 public/vendor
+public/fonts
 assets/node_modules
 docs
+Dockerfile*
+compose.yml
