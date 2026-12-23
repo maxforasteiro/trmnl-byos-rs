@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_011ZCSrw96skhj7KJY8HZccx",
+  "agent_id": "ses_d5c84a21cffeKm78Edks3b3tBB",
+  "subagent_type": "general",
+  "task_description": "PR1 healthcheck + vendor flag",
+  "token_usage": {
+    "input_tokens": 20,
+    "cache_creation_tokens": 38138,
+    "cache_read_tokens": 259353,
+    "output_tokens": 3529,
+    "api_call_count": 9
+  },
+  "started_at": "2026-12-23T16:18:20.897+01:00",
+  "completed_at": "2026-12-23T16:22:19.616724+01:00"
+}
