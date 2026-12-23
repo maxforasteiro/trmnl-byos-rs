@@ -16,7 +16,7 @@ On boot: migrate (`migrations/`), seed the embedded trmnl.com palettes/models sn
 
 ## Configuration (env)
 
-Infra: `DATABASE_URL` (default `sqlite://terminus.db?mode=rwc`), `PORT` (2300) or `BIND`, `PUBLIC_ROOT` (`public`), `CHROME_URL`.
+Infra: `DATABASE_URL` (default `sqlite://terminus.db?mode=rwc`), `PORT` (2300) or `BIND`, `PUBLIC_ROOT` (`public`), `CHROME_URL`, `CHROME_SHARES_FS` (default false; set true when the remote `CHROME_URL` renderer mounts `PUBLIC_ROOT/vendor` and the fonts dir read-only at the same absolute paths, so local `file://` asset links stay on instead of remote trmnl.com URLs). `trmnl-byos healthcheck` GETs `127.0.0.1:$PORT/up` and exits 0/1 (for distroless images).
 Terminus settings (same names/defaults as Ruby, see `docs/spec/data.md` §4): `ALLOWED_URIS`, `API_ACCESS_TOKEN_PERIOD`,
 `APP_SECRET` (>= 64 chars; random per boot if unset, so sessions/JWTs die on restart), `API_URI`, `FERRUM_DEFAULT_TIMEOUT`,
 `FERRUM_PROCESS_TIMEOUT`, `FONTS_ROOT`, `GIT_LATEST_SHA`, `GIT_TAG`, `FIRMWARE_SYNCHRONIZER`, `FONT_SYNCHRONIZER`,
