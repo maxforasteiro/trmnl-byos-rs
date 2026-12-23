@@ -61,6 +61,23 @@ async fn up(axum::extract::State(state): axum::extract::State<AppState>) -> (axu
     (status, axum::response::Html(page))
 }
 
+/// Probe URL for the local server, mirroring `Config`: `BIND` wins over `PORT` (default 2300); wildcard hosts map to loopback.
+pub fn healthcheck_url(bind: Option<&str>, port: Option<&str>) -> String {
+    fn set(v: Option<&str>) -> Option<&str> {
+        v.map(str::trim).filter(|v| !v.is_empty())
+    }
+    let (host, port) = match set(bind).and_then(|b| b.rsplit_once(':')) {
+        Some((h, p)) => (h.trim_start_matches('[').trim_end_matches(']'), p),
+        None => ("0.0.0.0", set(port).unwrap_or("2300")),
+    };
+    let host = match host {
+        "" | "0.0.0.0" => "127.0.0.1",
+        "::" => "::1",
+        h => h,
+    };
+    if host.contains(':') { format!("http://[{host}]:{port}/up") } else { format!("http://{host}:{port}/up") }
+}
+
 /// Container healthcheck: true if `GET url` answers 2xx within 3s.
 pub async fn healthcheck(url: &str) -> bool {
     let Ok(client) = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(3)).build() else {
@@ -90,6 +107,18 @@ mod healthcheck_tests {
             }
         });
         format!("http://{addr}/up")
+    }
+
+    #[test]
+    fn url_from_bind_and_port() {
+        use super::healthcheck_url as u;
+        assert_eq!(u(None, None), "http://127.0.0.1:2300/up");
+        assert_eq!(u(None, Some("8080")), "http://127.0.0.1:8080/up");
+        assert_eq!(u(Some("10.0.0.5:3000"), Some("8080")), "http://10.0.0.5:3000/up");
+        assert_eq!(u(Some("[::]:3000"), None), "http://[::1]:3000/up");
+        assert_eq!(u(Some("[::1]:3000"), None), "http://[::1]:3000/up");
+        assert_eq!(u(Some("0.0.0.0:4000"), Some("8080")), "http://127.0.0.1:4000/up");
+        assert_eq!(u(Some("  "), None), "http://127.0.0.1:2300/up");
     }
 
     #[tokio::test]

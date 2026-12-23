@@ -6,8 +6,8 @@ async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,sqlx=warn".into())).init();
 
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
-        let port = std::env::var("PORT").ok().filter(|p| !p.trim().is_empty()).unwrap_or_else(|| "2300".into());
-        std::process::exit(if trmnl_byos::healthcheck(&format!("http://127.0.0.1:{port}/up")).await { 0 } else { 1 });
+        let url = trmnl_byos::healthcheck_url(std::env::var("BIND").ok().as_deref(), std::env::var("PORT").ok().as_deref());
+        std::process::exit(if trmnl_byos::healthcheck(&url).await { 0 } else { 1 });
     }
 
     let config = Config::from_env()?;
