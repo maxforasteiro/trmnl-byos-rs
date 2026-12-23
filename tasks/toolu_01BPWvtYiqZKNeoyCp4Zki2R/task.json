@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01BPWvtYiqZKNeoyCp4Zki2R",
+  "agent_id": "ses_d5c847b37ffe24PbLDQXxa0ynP",
+  "subagent_type": "general",
+  "task_description": "Deflake grandchild kill test",
+  "token_usage": {
+    "input_tokens": 1749,
+    "cache_creation_tokens": 9303,
+    "cache_read_tokens": 499120,
+    "output_tokens": 4004,
+    "api_call_count": 6
+  },
+  "started_at": "2026-12-23T16:38:23.236+01:00",
+  "completed_at": "2026-12-23T20:55:38.356901+01:00"
+}
