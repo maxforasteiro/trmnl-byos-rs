@@ -183,25 +183,61 @@ async fn with_deadline_maps_expiry_to_504() {
     assert_eq!(service::with_deadline(at, async { StatusCode::OK.into_response() }).await.status(), StatusCode::OK);
 }
 
-#[tokio::test]
-async fn timeout_kills_forked_grandchildren() {
-    let d = tempfile::tempdir().unwrap();
-    let pidfile = d.path().join("pid");
-    let bin = d.path().join("forky");
-    std::fs::write(&bin, format!("#!/bin/sh\nsleep 30 &\necho $! > {}\nsleep 30\n", pidfile.display())).unwrap();
+fn alive(pid: i32) -> bool {
+    // SAFETY: signal 0 only probes existence of the pid.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+/// Fake chrome that forks a background `sleep` in its process group and publishes the pid atomically (tmp + mv).
+fn forky_chrome(d: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let (pidfile, bin) = (d.join("pid"), d.join("forky"));
+    let script = format!("#!/bin/sh\nsleep 30 &\necho $! > {pf}.tmp\nmv {pf}.tmp {pf}\nsleep 30\n", pf = pidfile.display());
+    std::fs::write(&bin, script).unwrap();
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let err = chromium::local(&bin, chromium::Target::Html("x"), 1, 1, 5, Duration::from_secs(1)).await.unwrap_err();
-    assert!(err.is::<chromium::ChromeTimeout>());
-    let pid: i32 = std::fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
-    assert!(pid > 1);
-    let mut dead = false;
-    for _ in 0..40 {
-        // SAFETY: signal 0 only probes existence of the grandchild pid.
-        if unsafe { libc::kill(pid, 0) } == -1 {
-            dead = true;
-            break;
+    (bin, pidfile)
+}
+
+async fn wait_pid(pidfile: &std::path::Path) -> i32 {
+    for _ in 0..200 {
+        if let Some(pid) = std::fs::read_to_string(pidfile).ok().and_then(|s| s.trim().parse::<i32>().ok()) {
+            return pid;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(dead, "grandchild {pid} survived");
+    panic!("fake chrome never wrote its pidfile");
+}
+
+async fn assert_dies(pid: i32) {
+    for _ in 0..100 {
+        if !alive(pid) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("grandchild still alive: {pid}");
+}
+
+#[tokio::test]
+async fn timeout_kills_forked_grandchildren() {
+    let d = tempfile::tempdir().unwrap();
+    let (bin, pidfile) = forky_chrome(d.path());
+    let run = tokio::spawn(async move { chromium::local(&bin, chromium::Target::Html("x"), 1, 1, 5, Duration::from_secs(6)).await });
+    let pid = wait_pid(&pidfile).await;
+    assert!(alive(pid) && !run.is_finished(), "grandchild must be running before the timeout fires");
+    let t = std::time::Instant::now();
+    let err = run.await.unwrap().unwrap_err();
+    assert!(err.is::<chromium::ChromeTimeout>());
+    assert!(t.elapsed() < Duration::from_secs(10), "local() waited for the leader instead of killing the group");
+    assert_dies(pid).await;
+}
+
+#[tokio::test]
+async fn cancelled_render_kills_forked_grandchildren() {
+    let d = tempfile::tempdir().unwrap();
+    let (bin, pidfile) = forky_chrome(d.path());
+    let run = tokio::spawn(async move { chromium::local(&bin, chromium::Target::Html("x"), 1, 1, 5, Duration::from_secs(60)).await });
+    let pid = wait_pid(&pidfile).await;
+    assert!(alive(pid));
+    run.abort();
+    assert_dies(pid).await;
 }
