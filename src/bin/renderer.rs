@@ -1,5 +1,6 @@
 //! `renderer` (serve) / `renderer healthcheck`. Env: CHROME_BIN (required unless probed), RENDERER_PORT (3000),
-//! FERRUM_DEFAULT_TIMEOUT (60), RENDERER_CONCURRENCY (3).
+//! FERRUM_DEFAULT_TIMEOUT (60), RENDERER_CONCURRENCY (3),
+//! RENDERER_BLOCK_PRIVATE_HOSTS (false).
 use std::process::ExitCode;
 
 use trmnl_byos::render::{chromium::find_binary, service};
@@ -12,14 +13,22 @@ fn env_num<T: std::str::FromStr>(k: &str, default: T) -> T {
 async fn main() -> ExitCode {
     let port: u16 = env_num("RENDERER_PORT", 3000);
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
-        let ok = reqwest::Client::new().get(format!("http://127.0.0.1:{port}/up")).timeout(std::time::Duration::from_secs(3)).send().await.is_ok_and(|r| r.status().is_success());
+        let ok = service::healthcheck(&format!("http://127.0.0.1:{port}/up")).await;
         return if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     }
+    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).init();
     let Some(bin) = find_binary() else {
         eprintln!("Chrome/Chromium not found (set CHROME_BIN)");
         return ExitCode::FAILURE;
     };
-    let settings = service::Settings { bin, default_timeout: env_num("FERRUM_DEFAULT_TIMEOUT", 60), concurrency: env_num("RENDERER_CONCURRENCY", 3) };
+    let settings = service::Settings {
+        bin,
+        default_timeout: env_num("FERRUM_DEFAULT_TIMEOUT", 60),
+        concurrency: env_num("RENDERER_CONCURRENCY", 3),
+        block_private: env_num("RENDERER_BLOCK_PRIVATE_HOSTS", false),
+        queue_timeout: service::QUEUE_TIMEOUT,
+        total_timeout: service::TOTAL_TIMEOUT,
+    };
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
         Ok(l) => l,
         Err(e) => {

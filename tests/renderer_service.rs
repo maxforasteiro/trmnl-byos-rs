@@ -1,4 +1,4 @@
-use std::os::unix::fs::PermissionsExt;
+use std::{os::unix::fs::PermissionsExt, time::Duration};
 
 use axum::{
     body::Body,
@@ -21,7 +21,14 @@ fn fake_chrome(dir: &std::path::Path) -> std::path::PathBuf {
 }
 
 fn app(dir: &std::path::Path) -> axum::Router {
-    service::router(service::Settings { bin: fake_chrome(dir), default_timeout: 5, concurrency: 2 })
+    service::router(service::Settings {
+        bin: fake_chrome(dir),
+        default_timeout: 5,
+        concurrency: 2,
+        block_private: false,
+        queue_timeout: Duration::from_secs(5),
+        total_timeout: Duration::from_secs(20),
+    })
 }
 
 async fn post(app: axum::Router, body: String) -> (StatusCode, Vec<u8>) {
@@ -43,6 +50,10 @@ async fn rejects_bad_requests() {
     for c in cases {
         assert_eq!(post(app(d.path()), c.clone()).await.0, StatusCode::BAD_REQUEST, "{c}");
     }
+    for u in ["http://169.254.169.254/latest", "http://[fe80::1]/", "http://0.0.0.0/", "http://[::ffff:169.254.169.254]/"] {
+        let (st, body) = post(app(d.path()), format!(r#"{{"viewport":{{"width":1,"height":1}},"url":"{u}"}}"#)).await;
+        assert_eq!((st, body.as_slice()), (StatusCode::BAD_REQUEST, &b"invalid request"[..]), "{u}");
+    }
     let big = format!(r#"{{"viewport":{{"width":1,"height":1}},"html":"{}"}}"#, "a".repeat(service::MAX_BODY));
     assert_eq!(post(app(d.path()), big).await.0, StatusCode::PAYLOAD_TOO_LARGE);
 }
@@ -52,7 +63,7 @@ async fn happy_path_and_up() {
     let d = tempfile::tempdir().unwrap();
     let (st, png) = post(app(d.path()), r#"{"viewport":{"width":10,"height":10},"html":"<p>x</p>"}"#.into()).await;
     assert_eq!((st, &png[..4]), (StatusCode::OK, &b"\x89PNG"[..]));
-    let (st, _) = post(app(d.path()), r#"{"viewport":{"width":10,"height":10},"url":"https://example.com"}"#.into()).await;
+    let (st, _) = post(app(d.path()), r#"{"viewport":{"width":10,"height":10},"url":"http://203.0.113.1/"}"#.into()).await;
     assert_eq!(st, StatusCode::OK);
     let res = app(d.path()).oneshot(Request::get("/up").body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
@@ -69,7 +80,91 @@ async fn app_remote_client_talks_to_renderer() {
     cfg.chrome_url = Some(format!("http://{addr}"));
     let png = chromium::screenshot(&cfg, "<p>hi</p>", 100, 50).await.unwrap();
     assert!(png.starts_with(b"\x89PNG"));
-    let png = chromium::screenshot_url(&cfg, "https://example.com", 100, 50).await.unwrap();
+    let png = chromium::screenshot_url(&cfg, "http://203.0.113.1/", 100, 50).await.unwrap();
     assert!(png.starts_with(b"\x89PNG"));
     assert!(chromium::screenshot_url(&cfg, "file:///etc/passwd", 100, 50).await.is_err());
+}
+
+fn private_app(dir: &std::path::Path) -> axum::Router {
+    service::router(service::Settings { bin: fake_chrome(dir), default_timeout: 5, concurrency: 2, block_private: true, queue_timeout: Duration::from_secs(5), total_timeout: Duration::from_secs(20) })
+}
+
+#[tokio::test]
+async fn lan_allowed_by_default_blocked_when_private_blocking_on() {
+    let d = tempfile::tempdir().unwrap();
+    for u in ["http://127.0.0.1:1/", "http://192.168.1.5/", "http://10.0.0.1/", "http://100.64.0.1/", "http://[fd00::1]/", "http://localhost/"] {
+        let b = format!(r#"{{"viewport":{{"width":1,"height":1}},"url":"{u}"}}"#);
+        assert_eq!(post(app(d.path()), b.clone()).await.0, StatusCode::OK, "default {u}");
+        assert_eq!(post(private_app(d.path()), b).await.0, StatusCode::BAD_REQUEST, "blocked {u}");
+    }
+    let b = r#"{"viewport":{"width":1,"height":1},"url":"http://localhost/"}"#.to_string();
+    assert_eq!(post(app(d.path()), b).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn errors_are_generic() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = d.path().join("broken");
+    std::fs::write(&bin, "#!/bin/sh\necho secret-path-stderr >&2\n").unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let app = service::router(service::Settings { bin, default_timeout: 5, concurrency: 1, block_private: false, queue_timeout: Duration::from_secs(5), total_timeout: Duration::from_secs(20) });
+    let (st, body) = post(app, r#"{"viewport":{"width":1,"height":1},"html":"x"}"#.into()).await;
+    assert_eq!((st, body.as_slice()), (StatusCode::INTERNAL_SERVER_ERROR, &b"render failed"[..]));
+    let (st, body) = post(app_dir(d.path()), "{".into()).await;
+    assert_eq!((st, body.as_slice()), (StatusCode::BAD_REQUEST, &b"invalid request"[..]));
+}
+
+fn app_dir(d: &std::path::Path) -> axum::Router {
+    app(d)
+}
+
+#[tokio::test]
+async fn queue_wait_is_bounded() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = d.path().join("slow");
+    std::fs::write(&bin, "#!/bin/sh\nsleep 2\n").unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let app = service::router(service::Settings { bin, default_timeout: 5, concurrency: 1, block_private: false, queue_timeout: Duration::from_millis(200), total_timeout: Duration::from_secs(20) });
+    let b = r#"{"viewport":{"width":1,"height":1},"html":"x"}"#.to_string();
+    let first = tokio::spawn(post(app.clone(), b.clone()));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let t = std::time::Instant::now();
+    let (st, body) = post(app, b).await;
+    assert!(t.elapsed() < Duration::from_millis(1500), "queued request hung");
+    assert_eq!((st, body.as_slice()), (StatusCode::SERVICE_UNAVAILABLE, &b"busy"[..]));
+    first.abort();
+}
+
+#[tokio::test]
+async fn healthcheck_requires_2xx_and_ignores_redirects() {
+    use axum::{Router, response::Redirect, routing::get};
+    let r = Router::new().route("/ok", get(|| async { "ok" })).route("/redir", get(|| async { Redirect::temporary("/ok") })).route("/err", get(|| async { StatusCode::INTERNAL_SERVER_ERROR }));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(l, r).await.unwrap() });
+    assert!(service::healthcheck(&format!("http://{addr}/ok")).await);
+    assert!(!service::healthcheck(&format!("http://{addr}/redir")).await);
+    assert!(!service::healthcheck(&format!("http://{addr}/err")).await);
+    assert!(!service::healthcheck("http://127.0.0.1:1/up").await);
+}
+
+#[test]
+fn blocked_ip_classes() {
+    let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
+    assert!(service::blocked_ip(ip("169.254.169.254"), false) && service::blocked_ip(ip("fe80::1"), false) && service::blocked_ip(ip("::"), false));
+    assert!(!service::blocked_ip(ip("10.0.0.1"), false) && !service::blocked_ip(ip("8.8.8.8"), true) && !service::blocked_ip(ip("100.128.0.1"), true));
+    assert!(service::blocked_ip(ip("172.16.0.1"), true) && service::blocked_ip(ip("::1"), true) && service::blocked_ip(ip("fc00::1"), true));
+}
+
+#[tokio::test]
+async fn render_past_deadline_is_504() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = d.path().join("slow");
+    std::fs::write(&bin, "#!/bin/sh\nsleep 5\n").unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let app = service::router(service::Settings { bin, default_timeout: 5, concurrency: 1, block_private: false, queue_timeout: Duration::from_secs(5), total_timeout: Duration::from_millis(300) });
+    let t = std::time::Instant::now();
+    let (st, body) = post(app, r#"{"viewport":{"width":1,"height":1},"html":"x"}"#.into()).await;
+    assert_eq!((st, body.as_slice()), (StatusCode::GATEWAY_TIMEOUT, &b"render timed out"[..]));
+    assert!(t.elapsed() < Duration::from_secs(3));
 }

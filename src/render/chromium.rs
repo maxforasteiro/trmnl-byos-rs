@@ -11,6 +11,11 @@ use crate::config::Config;
 
 const FLAGS: [&str; 6] = ["--blink-settings=preferredColorScheme=1", "--disable-dev-shm-usage", "--disable-gpu", "--hide-scrollbars", "--no-sandbox", "--headless"];
 const CONCURRENCY: usize = 3;
+/// Distinguishable (via `anyhow::Error::is`) so the renderer service can answer 504.
+#[derive(Debug, thiserror::Error)]
+#[error("Chrome timed out")]
+pub struct ChromeTimeout;
+
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 fn permits() -> &'static Semaphore {
@@ -52,7 +57,7 @@ async fn capture(config: &Config, target: Target<'_>, width: u32, height: u32) -
         Some(url) => remote(url, target, width, height).await,
         None => {
             let bin = find_binary().ok_or_else(|| anyhow!("Chrome/Chromium not found (set CHROME_BIN or CHROME_URL)"))?;
-            local(&bin, target, width, height, config.ferrum_default_timeout).await
+            local(&bin, target, width, height, config.ferrum_default_timeout, TIMEOUT).await
         }
     }
 }
@@ -75,8 +80,9 @@ async fn remote(url: &str, target: Target<'_>, width: u32, height: u32) -> Resul
     Ok(res.bytes().await?.to_vec())
 }
 
-/// Run the Chrome CLI at `bin` once (no semaphore); `default_timeout` is `FERRUM_DEFAULT_TIMEOUT` seconds.
-pub async fn local(bin: &std::path::Path, target: Target<'_>, width: u32, height: u32, default_timeout: u64) -> Result<Vec<u8>> {
+/// Run the Chrome CLI at `bin` once (no semaphore); `default_timeout` is `FERRUM_DEFAULT_TIMEOUT` seconds, `timeout`
+/// the hard wall-clock limit (`ChromeTimeout` on expiry).
+pub async fn local(bin: &std::path::Path, target: Target<'_>, width: u32, height: u32, default_timeout: u64, timeout: Duration) -> Result<Vec<u8>> {
     let dir = tempfile::Builder::new().prefix("trmnl-shot").tempdir()?;
     let (page, out) = (dir.path().join("page.html"), dir.path().join("shot.png"));
     let location = match target {
@@ -87,6 +93,8 @@ pub async fn local(bin: &std::path::Path, target: Target<'_>, width: u32, height
         Target::Url(url) => url.to_owned(),
     };
     let budget = (default_timeout.clamp(1, 60) * 1000).min(15_000);
+    // New process group so a timeout/drop can kill Chrome's zygote/GPU/renderer children too, not just the leader.
+    // `--no-sandbox` (in FLAGS) is needed in containers without user namespaces; mitigate with container hardening.
     let child = Command::new(bin)
         .args(FLAGS)
         .arg(format!("--user-data-dir={}", dir.path().join("profile").display()))
@@ -99,10 +107,25 @@ pub async fn local(bin: &std::path::Path, target: Target<'_>, width: u32, height
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
+        .process_group(0)
         .spawn()?;
-    let res = tokio::time::timeout(TIMEOUT, child.wait_with_output()).await.map_err(|_| anyhow!("Chrome timed out"))??;
+    let mut group = GroupKill(child.id());
+    let res = tokio::time::timeout(timeout, child.wait_with_output()).await.map_err(|_| ChromeTimeout)??;
+    group.0 = None;
     match tokio::fs::read(&out).await {
         Ok(b) if !b.is_empty() => Ok(b),
         _ => bail!("Chrome produced no screenshot ({}): {}", res.status, String::from_utf8_lossy(&res.stderr).lines().last().unwrap_or("")),
+    }
+}
+
+/// Kills the child's whole process group on drop (timeout or cancelled request) unless disarmed after a normal wait.
+struct GroupKill(Option<u32>);
+
+impl Drop for GroupKill {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0.and_then(|p| i32::try_from(p).ok()) {
+            // SAFETY: plain kill(2) on a group we created; the leader is not yet reaped so the pgid is still ours.
+            unsafe { libc::kill(-pid, libc::SIGKILL) };
+        }
     }
 }
