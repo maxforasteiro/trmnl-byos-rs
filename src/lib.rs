@@ -63,7 +63,7 @@ async fn up(axum::extract::State(state): axum::extract::State<AppState>) -> (axu
 
 /// Container healthcheck: true if `GET url` answers 2xx within 3s.
 pub async fn healthcheck(url: &str) -> bool {
-    let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(3)).build() else {
+    let Ok(client) = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(3)).build() else {
         return false;
     };
     client.get(url).send().await.is_ok_and(|r| r.status().is_success())
@@ -74,6 +74,10 @@ mod healthcheck_tests {
     use super::healthcheck;
 
     async fn serve(status: u16) -> String {
+        serve_raw(format!("HTTP/1.1 {status} X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")).await
+    }
+
+    async fn serve_raw(resp: String) -> String {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = l.local_addr().unwrap();
         tokio::spawn(async move {
@@ -82,7 +86,7 @@ mod healthcheck_tests {
                 let (mut s, _) = l.accept().await.unwrap();
                 let mut buf = [0u8; 1024];
                 let _ = s.read(&mut buf).await;
-                let _ = s.write_all(format!("HTTP/1.1 {status} X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").as_bytes()).await;
+                let _ = s.write_all(resp.as_bytes()).await;
             }
         });
         format!("http://{addr}/up")
@@ -93,5 +97,12 @@ mod healthcheck_tests {
         assert!(healthcheck(&serve(200).await).await);
         assert!(!healthcheck(&serve(500).await).await);
         assert!(!healthcheck("http://127.0.0.1:1/up").await);
+    }
+
+    #[tokio::test]
+    async fn redirect_is_failure() {
+        let ok = serve(200).await;
+        let redir = serve_raw(format!("HTTP/1.1 302 Found\r\nlocation: {ok}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")).await;
+        assert!(!healthcheck(&redir).await);
     }
 }

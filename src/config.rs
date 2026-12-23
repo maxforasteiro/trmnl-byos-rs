@@ -14,7 +14,7 @@ pub struct Config {
     /// Root of served/stored files (`uploads/`, `fonts/`, ...). Ruby: `public/`.
     pub public_root: PathBuf,
     pub chrome_url: Option<String>,
-    /// `CHROME_SHARES_FS`: the remote renderer mounts `public_root/vendor` and fonts read-only at the same absolute paths, so `file://` asset links work.
+    /// `CHROME_SHARES_FS`: keep `file://` vendor/font links with a remote `CHROME_URL`. Only valid with the bundled `renderer` (or one that opens html as a `file://` page and mounts `public_root/vendor` and fonts read-only at the same absolute paths); NOT stock browserless (about:blank blocks `file://` subresources).
     pub chrome_shares_fs: bool,
     // --- Ruby settings (19) ---
     pub allowed_uris: Vec<String>,
