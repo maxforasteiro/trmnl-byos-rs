@@ -3347,6 +3347,7 @@ dependencies = [
  "if-addrs",
  "image",
  "jsonwebtoken",
+ "libc",
  "liquid",
  "liquid-core",
  "md-5",

@@ -11,6 +11,11 @@ use crate::config::Config;
 
 const FLAGS: [&str; 6] = ["--blink-settings=preferredColorScheme=1", "--disable-dev-shm-usage", "--disable-gpu", "--hide-scrollbars", "--no-sandbox", "--headless"];
 const CONCURRENCY: usize = 3;
+/// Distinguishable (via `anyhow::Error::is`) so the renderer service can answer 504.
+#[derive(Debug, thiserror::Error)]
+#[error("Chrome timed out")]
+pub struct ChromeTimeout;
+
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 fn permits() -> &'static Semaphore {
@@ -41,7 +46,7 @@ pub async fn screenshot_url(config: &Config, url: &str, width: u32, height: u32)
 }
 
 #[derive(Clone, Copy)]
-enum Target<'a> {
+pub enum Target<'a> {
     Html(&'a str),
     Url(&'a str),
 }
@@ -50,7 +55,10 @@ async fn capture(config: &Config, target: Target<'_>, width: u32, height: u32) -
     let _permit = permits().acquire().await?;
     match &config.chrome_url {
         Some(url) => remote(url, target, width, height).await,
-        None => local(config, target, width, height).await,
+        None => {
+            let bin = find_binary().ok_or_else(|| anyhow!("Chrome/Chromium not found (set CHROME_BIN or CHROME_URL)"))?;
+            local(&bin, target, width, height, config.ferrum_default_timeout, TIMEOUT).await
+        }
     }
 }
 
@@ -72,8 +80,9 @@ async fn remote(url: &str, target: Target<'_>, width: u32, height: u32) -> Resul
     Ok(res.bytes().await?.to_vec())
 }
 
-async fn local(config: &Config, target: Target<'_>, width: u32, height: u32) -> Result<Vec<u8>> {
-    let bin = find_binary().ok_or_else(|| anyhow!("Chrome/Chromium not found (set CHROME_BIN or CHROME_URL)"))?;
+/// Run the Chrome CLI at `bin` once (no semaphore); `default_timeout` is `FERRUM_DEFAULT_TIMEOUT` seconds, `timeout`
+/// the hard wall-clock limit (`ChromeTimeout` on expiry).
+pub async fn local(bin: &std::path::Path, target: Target<'_>, width: u32, height: u32, default_timeout: u64, timeout: Duration) -> Result<Vec<u8>> {
     let dir = tempfile::Builder::new().prefix("trmnl-shot").tempdir()?;
     let (page, out) = (dir.path().join("page.html"), dir.path().join("shot.png"));
     let location = match target {
@@ -83,8 +92,10 @@ async fn local(config: &Config, target: Target<'_>, width: u32, height: u32) -> 
         }
         Target::Url(url) => url.to_owned(),
     };
-    let budget = (config.ferrum_default_timeout.clamp(1, 60) * 1000).min(15_000);
-    let child = Command::new(bin)
+    let budget = (default_timeout.clamp(1, 60) * 1000).min(15_000);
+    // New process group so a timeout/drop can kill Chrome's zygote/GPU/renderer children too, not just the leader.
+    // `--no-sandbox` (in FLAGS) is needed in containers without user namespaces; mitigate with container hardening.
+    let mut child = Command::new(bin)
         .args(FLAGS)
         .arg(format!("--user-data-dir={}", dir.path().join("profile").display()))
         .arg(format!("--window-size={width},{height}"))
@@ -96,10 +107,71 @@ async fn local(config: &Config, target: Target<'_>, width: u32, height: u32) -> 
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
+        .process_group(0)
         .spawn()?;
-    let res = tokio::time::timeout(TIMEOUT, child.wait_with_output()).await.map_err(|_| anyhow!("Chrome timed out"))??;
+    let mut stderr = child.stderr.take().expect("stderr is piped");
+    // Keep draining (so Chrome never blocks on a full pipe) but retain only the last 64 KiB.
+    let mut stderr_task = tokio::spawn(async move {
+        const CAP: usize = 64 * 1024;
+        let (mut buf, mut chunk) = (Vec::new(), [0u8; 8192]);
+        while let Ok(n @ 1..) = tokio::io::AsyncReadExt::read(&mut stderr, &mut chunk).await {
+            buf.extend_from_slice(&chunk[..n]);
+            if buf.len() > CAP {
+                buf.drain(..buf.len() - CAP);
+            }
+        }
+        buf
+    });
+    let mut run = Running { child, reaped: false };
+    let status = match tokio::time::timeout(timeout, run.child.wait()).await {
+        Ok(st) => {
+            run.reaped = true;
+            st?
+        }
+        Err(_) => {
+            // Signal the group while the leader is still unreaped (a zombie keeps the pgid reserved), then reap it.
+            run.kill_group();
+            let _ = run.child.wait().await;
+            run.reaped = true;
+            stderr_task.abort();
+            return Err(ChromeTimeout.into());
+        }
+    };
+    // A descendant may still hold the pipe open after the leader exits: bound the wait and abort the reader.
+    let stderr = match tokio::time::timeout(Duration::from_secs(1), &mut stderr_task).await {
+        Ok(joined) => joined.unwrap_or_default(),
+        Err(_) => {
+            stderr_task.abort();
+            Vec::new()
+        }
+    };
     match tokio::fs::read(&out).await {
         Ok(b) if !b.is_empty() => Ok(b),
-        _ => bail!("Chrome produced no screenshot ({}): {}", res.status, String::from_utf8_lossy(&res.stderr).lines().last().unwrap_or("")),
+        _ => bail!("Chrome produced no screenshot ({}): {}", status, String::from_utf8_lossy(&stderr).lines().last().unwrap_or("")),
+    }
+}
+
+/// Owns the Chrome leader. Until it has been waited on it is a zombie at worst, so its pgid cannot be reused and
+/// `kill(-pgid)` is safe. On drop without reaping (cancelled request) the whole group is killed first; tokio then
+/// kills and reaps the leader (`kill_on_drop`).
+struct Running {
+    child: tokio::process::Child,
+    reaped: bool,
+}
+
+impl Running {
+    fn kill_group(&self) {
+        if let Some(pgid) = self.child.id().and_then(|p| i32::try_from(p).ok()) {
+            // SAFETY: plain kill(2) on the process group we created with process_group(0); leader not yet reaped.
+            unsafe { libc::kill(-pgid, libc::SIGKILL) };
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if !self.reaped {
+            self.kill_group();
+        }
     }
 }

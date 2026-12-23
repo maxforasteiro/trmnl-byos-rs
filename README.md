@@ -68,3 +68,17 @@ and `/app/public/uploads`. Font/model/firmware sync jobs and gallery import need
 - Framework css/js (~19 MB) are fetched from trmnl.com, not committed; an offline first boot links the remote URLs.
 - Dithering is not byte-identical to ImageMagick.
 - Not verified: Docker image run on CI, long-running soak.
+
+## Standalone renderer
+
+`renderer` (second binary, `src/bin/renderer.rs`) serves the browserless-style protocol the app uses when `CHROME_URL` is set, driving a local Chrome/headless-shell. Point the app at it with `CHROME_URL=http://renderer:3000`.
+
+- `POST /screenshot` — JSON `{"viewport":{"width","height"}, "html": "<...>" | "url": "https://..."}` (exactly one of html/url; other browserless fields are ignored). `200` + PNG, or an error status with a text body: `400 invalid request` (bad JSON, dimensions outside 1..=4096, non-http(s) or blocked url), `413` body over 5 MiB, `500 render failed`, `503 busy` (no render slot within 10s), `504 render timed out` (queue wait + render share one 55s deadline, under the app client's 60s). Error bodies are generic; details go to the server log. HTML is written to a temp dir and opened as `file://`, so vendor assets at the same absolute paths must be mounted read-only.
+- `GET /up` — `ok`. `renderer healthcheck` GETs it on `127.0.0.1:$RENDERER_PORT` and exits 0/1 (no curl needed; redirects are not followed and only 2xx passes).
+- Env: `CHROME_BIN` (Chrome path; probed if unset), `RENDERER_PORT` (3000), `FERRUM_DEFAULT_TIMEOUT` (60), `RENDERER_CONCURRENCY` (3), `RENDERER_BLOCK_PRIVATE_HOSTS` (false).
+
+Security notes:
+- `url` targets whose host is or resolves (all A/AAAA records, checked per request) to link-local (`169.254.0.0/16`, `fe80::/10`, i.e. cloud metadata) or unspecified addresses are always rejected. `RENDERER_BLOCK_PRIVATE_HOSTS=true` also rejects loopback, RFC1918, CGNAT (`100.64.0.0/10`) and unique-local (`fc00::/7`); the default keeps LAN targets working. Redirects and html subresources are NOT covered (Chromium resolves them itself): network-level isolation (compose networks/egress rules) is the real control.
+- Chrome runs with `--no-sandbox` (containers usually lack user namespaces). Mitigate with container hardening: non-root, read-only rootfs, dropped capabilities, no-new-privileges, no published port.
+- html is opened as `file://` so vendor assets work. The renderer container must never be given secrets or sensitive mounts; only the read-only vendor assets.
+- On timeout or cancelled request Chrome's whole process group is killed.
