@@ -46,7 +46,7 @@ Two images (see "Docker: split app + renderer" below). Font/model/firmware sync 
 - The app talks to the renderer via `CHROME_URL=http://renderer:3000` with `CHROME_SHARES_FS=true`. HTML is opened as `file://`, so the renderer
   mounts the `vendor` and `fonts` named volumes read-only at the same paths (`/app/public/vendor`, `/app/public/fonts`). Both volumes are filled from
   the app image on first create (vendor) and by the app's font sync at runtime (fonts); the renderer can start before fonts exist (text falls back to
-  system fonts until the first sync). After upgrading the image, `docker volume rm <project>_vendor` to refresh the cached css/js.
+  system fonts until the first sync). To refresh the cached css/js after an image upgrade: `docker compose rm -sf terminus renderer && docker volume rm <project>_vendor && docker compose up -d` (both containers reference the volume; `data`/`uploads` are untouched).
 
 ### Renderer hardening (it is the security control; Chromium runs with `--no-sandbox`)
 
